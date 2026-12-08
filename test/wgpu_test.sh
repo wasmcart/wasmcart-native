@@ -25,6 +25,11 @@
 #                them, so it would be handed the host's device and destroy it
 #   wgpulost     destroys the host's device at frame 5, as a driver reset
 #                loses it
+#   wgpubc7      reads wgpuDeviceHasFeature(host device, TextureCompressionBC);
+#                where it has it (wasmcart 0.45.0: the host device carries
+#                each compressed texture feature the adapter has), uploads one
+#                BC7 block of (255,129,65) and draws it over the frame, else
+#                draws black
 #
 # Every run must also EXIT cleanly: teardown with GPU work in flight used to
 # abort or segfault in node::FreeEnvironment.
@@ -100,6 +105,14 @@ has   "malloc-only WebGPU cart: the cart stops"            old031 "cart trapped,
 check "malloc-only WebGPU cart: no compute result"          "$(grep -c 'frame 8 ->' "$OUT/old031.log")" "0"
 check "malloc-only WebGPU cart: no deprecation warning"     "$(grep -ci 'deprecat' "$OUT/old031.log")" "0"
 check "malloc-only WebGPU cart: exits without crashing"     "$(cat "$OUT/old031.status")" "0"
+
+# The host device carries texture-compression-bc where the adapter has it
+# (every GPU this suite runs on does): the cart's BC7 texture is sampled.
+# Control: with wasmcart 0.44's build/wgpu/src/wgpu/host.js (a device with no
+# features) the frame is black and this check fails.
+run wgpubc7 6 bc7
+check "BC7 texture on the host device: its colour"       "$(pixel bc7 16 16 2>/dev/null)" "255,129,65"
+check "BC7 texture on the host device: clean exit"       "$(cat "$OUT/bc7.status")" "0"
 
 run wgpucart 3 lowpower WASMCART_WGPU_POWER=low-power
 has   "WASMCART_WGPU_POWER reaches the adapter request"     lowpower ", low-power)"

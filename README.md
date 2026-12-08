@@ -130,7 +130,7 @@ JavaScript, inside this player's embedded Node, with Dawn from
 [native-dawn](https://github.com/monteslu/native-dawn). Point CMake at both:
 
 ```bash
-cmake .. -DWASMCART_WGPU_JS_DIR=<wasmcart 0.35.1 or later>/src/wgpu \
+cmake .. -DWASMCART_WGPU_JS_DIR=<wasmcart 0.45.0 or later>/src/wgpu \
          -DNATIVE_DAWN_DIR=<native-dawn 0.1.6 or later>/dist/linux-x64
 ```
 
@@ -141,11 +141,15 @@ the script) into
 `<dir>/native-dawn`, and the wasmcart npm package into `<dir>/wasmcart`.
 
 Every build then refreshes a `wgpu/` directory beside `wasmcart-run`: the
-bridge (`src/wgpu_bridge.cjs`), wasmcart's `host.js` and generated glue (in
-`src/wgpu/`, beside the `src/cartMemory.js` they import), and `dawn.node` +
+bridge (`src/wgpu_bridge.cjs`), wasmcart's `host.js`, `release.js`,
+`fast-imports.js` and generated glue (in `src/wgpu/`, beside the
+`src/cartMemory.js` they import), and `dawn.node` +
 Dawn's library (`libwebgpu_dawn.so`, `libwebgpu_dawn.dylib` on macOS;
 on Windows `webgpu_dawn.dll`, `dxcompiler.dll`, `dxil.dll` and the Visual C++
-runtime DLLs they need). Ship that directory with the binary.
+runtime DLLs they need). Ship that directory with the binary. The device a cart gets is the one
+wasmcart's `host.js` makes: since wasmcart 0.45.0, the tier's floor plus each
+compressed texture feature the adapter has (`texture-compression-bc`,
+`-bc-sliced-3d`, `-etc2`, `-astc`).
 Without it the player has no WebGPU: a WebGPU-only cart is refused at load
 with that reason, and a cart that also imports GL runs on GL (which is how
 the libretro and Android builds behave today).
