@@ -152,15 +152,20 @@ the script) into
 `<dir>/native-dawn`, and the wasmcart npm package into `<dir>/wasmcart`.
 
 Every build then refreshes a `wgpu/` directory beside `wasmcart-run`: the
-bridge (`src/wgpu_bridge.cjs`), wasmcart's `host.js`, `release.js`,
-`fast-imports.js` and generated glue (in `src/wgpu/`, beside the
-`src/cartMemory.js` they import), and `dawn.node` +
+bridge (`src/wgpu_bridge.cjs`), every script in wasmcart's `src/wgpu`
+(`host.js`, `release.js`, `fast-imports.js`, the generated glue; in
+`src/wgpu/`, beside the `src/cartMemory.js` they import), and `dawn.node` +
 Dawn's library (`libwebgpu_dawn.so`, `libwebgpu_dawn.dylib` on macOS;
 on Windows `webgpu_dawn.dll`, `dxcompiler.dll`, `dxil.dll` and the Visual C++
 runtime DLLs they need). Ship that directory with the binary. The device a cart gets is the one
 wasmcart's `host.js` makes: since wasmcart 0.45.0, the tier's floor plus each
 compressed texture feature the adapter has (`texture-compression-bc`,
 `-bc-sliced-3d`, `-etc2`, `-astc`).
+The build fails, naming the file, when a script in `wgpu/` imports one that is
+not there (`scripts/wgpu-js.cmake`), when only one of the two paths is set,
+or when `host.js` or one of Dawn's files is missing: a player whose `wgpu/`
+is incomplete cannot load WebGPU and would run a cart that also has GL on GL.
+CMake's summary says `WebGPU: yes` or `WebGPU: NO`.
 Without it the player has no WebGPU: a WebGPU-only cart is refused at load
 with that reason, and a cart that also imports GL runs on GL (which is how
 the libretro and Android builds behave today).
@@ -424,6 +429,9 @@ sh test/code_cache_test.sh    # compiled code kept between runs, a garbled file 
 sh test/pacing_test.sh        # 60 Hz without vsync
 sh test/thread_death_test.sh  # a cart thread that dies stops the cart
 xvfb-run -a sh test/wgpu_window_test.sh   # a WebGPU cart drawn straight into a window its size
+sh test/debug_file_test.sh    # --debug-file: requests at start and appended, in order;
+                              # the control is a player without the option
+sh test/wgpu_js_test.sh build # the build's wgpu/ is whole; a missing script fails the build
 ```
 
 `text_test` takes the cart's debug-field offsets as arguments because they move
