@@ -31,12 +31,23 @@ Options:
                   can't change what a test plays
   --shot N FILE   Save frame N of a GL or WebGPU cart as a PPM (tests); with
                   --fixed-step the capture is reproducible
+  --debug-dump N FILE  After frame N, write the cart's debug fields as JSON
+                  (tests; repeatable)
+  --debug-cmd N TEXT   Before frame N, post TEXT to the cart's debug mailbox;
+                  its replies go to stderr (repeatable)
+  --debug-file FILE    Follow FILE while the cart runs: each line appended to
+                  it is a request (cmd, field, shot, dump). See "Debug
+                  requests while a cart runs"
 
 Environment:
   WASMCART_NO_WGPU=1     Act as a host without WebGPU (refuse WebGPU-only carts,
                          run dual carts on GL)
   WASMCART_WGPU_DIR=DIR  Where the WebGPU support files are (default: wgpu/
                          beside the executable)
+  WASMCART_GL_ERRORS=1   glGetError after every GL import: the call that raised
+                         an error is logged with its arguments (the first 100).
+                         For finding a call: the cart's own glGetError then
+                         finds nothing
   WASMCART_NO_PREFETCH=1 Act as a host built before asset prefetch: the
                          wc_asset_prefetch imports are stubbed and the flag
                          is not written (the tests' control)
@@ -427,6 +438,42 @@ Two traps worth knowing before writing another one:
 - A static library does not relink automatically. Rebuilding `libwasmcart.a`
   and re-running a stale test binary produces confident wrong answers.
 
+### Debug requests while a cart runs
+
+A cart that exports `wc_debug_state` (wasmcart SPEC.md, "Debug state") names
+values a host can read and write. `--debug-dump N FILE` writes them all as
+JSON after frame N. Carts built with cartwheel also carry a mailbox in those
+fields (`dbg.cmd`, `dbg.cmd_seq`, `dbg.reply`, `dbg.reply_seq`,
+`dbg.reply_len`); `--debug-cmd N TEXT` posts a request into it before frame
+N and prints the reply.
+
+Both are fixed when the player starts. `--debug-file FILE` takes requests
+while it runs, which is what a dev loop needs (a tool that sends an edited
+script into the running game and asks for a picture). The player reads FILE
+from its start and then follows it: append a line, and it is taken before the
+next frame. FILE is created if it is not there. Lines are taken in order:
+
+| line | what it does |
+|---|---|
+| `cmd TEXT` | posts TEXT to the mailbox, as `--debug-cmd` does, now. The lines after it wait until the cart has answered; the reply goes to stderr as `wasmcart: debug reply <n>: <text>` |
+| `field NAME PATH` | copies PATH's bytes into the bytes field NAME (a NUL after them when the field is longer; cut, with a message, when the file is) |
+| `shot PATH` | saves the frame just drawn as a PPM, as `--shot` does; one a frame |
+| `dump PATH` | writes the debug fields as JSON, as `--debug-dump` does, after the frame |
+
+So `field`, `cmd`, `shot` in that order write the field, run the request and
+save the first frame drawn after the cart answered. A line counts once its
+newline is written, so a tool may write one in pieces. An unknown request, an
+unknown field and a file that cannot be read are named on stderr and skipped.
+Paths are the player's own (relative ones from its working directory) and
+may contain spaces; NAME may not. Host side only: no new ABI, nothing a cart
+without debug fields can see.
+
+```sh
+wasmcart-run game.wasc --debug-file /tmp/req &
+echo "cmd <a request the cart knows>" >> /tmp/req
+echo "shot /tmp/after.ppm" >> /tmp/req
+```
+
 ### Cart memory the host writes
 
 Some host calls must hand the cart bytes at an address in its memory:
@@ -449,7 +496,7 @@ freed at unmap; a payload is freed when the cart's handler returns.
 
 ### GL Import Bridge (gl_imports.cpp)
 
-~209 GLES3 functions (the count is logged at startup: `GL imports registered
+~240 GLES3 functions (the count is logged at startup: `GL imports registered
 (N functions, ...)`). Each is a V8 function with two entry points sharing one
 body: a fast API function in the import's C types (`v8::CFunction`), which a
 cart's wasm calls directly when the signatures match (V8's wasm-to-fast-API

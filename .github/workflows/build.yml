@@ -90,11 +90,13 @@ jobs:
       # Vulkan driver, which Dawn uses as its adapter.
       - name: WebGPU tests
         run: sh test/wgpu_test.sh build/wasmcart-run
-      - name: Code cache, pacing and thread death tests
+      - name: Code cache, pacing, thread death, debug file and wgpu/ tests
         run: |
           sh test/code_cache_test.sh build/wasmcart-run
           sh test/pacing_test.sh build/wasmcart-run
           sh test/thread_death_test.sh build/wasmcart-run
+          sh test/debug_file_test.sh build/wasmcart-run
+          sh test/wgpu_js_test.sh build
       - name: WebGPU window test
         run: xvfb-run -a -s "-screen 0 640x480x24" sh test/wgpu_window_test.sh build/wasmcart-run
       # four virtual controllers (uinput) through SDL into the cart's pads
@@ -178,11 +180,13 @@ jobs:
       # Vulkan driver, which Dawn uses as its adapter.
       - name: WebGPU tests
         run: sh test/wgpu_test.sh build/wasmcart-run
-      - name: Code cache, pacing and thread death tests
+      - name: Code cache, pacing, thread death, debug file and wgpu/ tests
         run: |
           sh test/code_cache_test.sh build/wasmcart-run
           sh test/pacing_test.sh build/wasmcart-run
           sh test/thread_death_test.sh build/wasmcart-run
+          sh test/debug_file_test.sh build/wasmcart-run
+          sh test/wgpu_js_test.sh build
       - name: WebGPU window test
         run: xvfb-run -a -s "-screen 0 640x480x24" sh test/wgpu_window_test.sh build/wasmcart-run
       # four virtual controllers (uinput) through SDL into the cart's pads

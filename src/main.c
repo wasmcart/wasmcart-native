@@ -63,6 +63,10 @@ static void print_usage(const char* argv0) {
     fprintf(stderr, "                  the run starts with no save and writes none)\n");
     fprintf(stderr, "  --shot N FILE   Save frame N of a GL or WebGPU cart as a PPM (tests)\n");
     fprintf(stderr, "  --debug-dump N FILE  After frame N, write the cart's debug state as JSON (tests; repeatable)\n");
+    fprintf(stderr, "  --debug-file FILE    Follow FILE (from its start) while the cart runs: each line in it is a request,\n");
+    fprintf(stderr, "                       taken in order: 'cmd TEXT' (as --debug-cmd, now; the next line waits for\n");
+    fprintf(stderr, "                       its reply), 'field NAME FILE' (FILE's bytes into the bytes debug field NAME),\n");
+    fprintf(stderr, "                       'shot FILE' (the frame just drawn, as --shot), 'dump FILE' (as --debug-dump)\n");
     fprintf(stderr, "  --debug-cmd N TEXT   Before frame N, post TEXT to a cartwheel-style dbg.cmd mailbox;\n");
     fprintf(stderr, "                       replies (dbg.reply) print to stderr (repeatable)\n");
 }
@@ -393,21 +397,98 @@ static bool dbg_post(wc_host_t* host, const char* text) {
     return true;
 }
 
-/* print a reply that arrived since the last call */
-static void dbg_poll_reply(wc_host_t* host, uint32_t* last_seq) {
+/* print a reply that arrived since the last call; true when one did */
+static bool dbg_poll_reply(wc_host_t* host, uint32_t* last_seq) {
     static dbg_field f[1024];
     uint8_t* mem; uint32_t size;
     int n = dbg_fields(host, f, 1024, &mem, &size);
     const dbg_field* seq = dbg_find(f, n, mem, size, "dbg.reply_seq");
     const dbg_field* rep = dbg_find(f, n, mem, size, "dbg.reply");
     const dbg_field* len = dbg_find(f, n, mem, size, "dbg.reply_len");
-    if (!seq || !rep || !len || seq->ptr + 4 > size || len->ptr + 4 > size) return;
+    if (!seq || !rep || !len || seq->ptr + 4 > size || len->ptr + 4 > size) return false;
     uint32_t s, l; memcpy(&s, mem + seq->ptr, 4); memcpy(&l, mem + len->ptr, 4);
-    if (s == *last_seq) return;
+    if (s == *last_seq) return false;
     *last_seq = s;
     if (l > rep->len) l = rep->len;
-    if (rep->ptr + l > size) return;
+    if (rep->ptr + l > size) return false;
     fprintf(stderr, "wasmcart: debug reply %u: %.*s\n", s, (int)l, (const char*)(mem + rep->ptr));
+    return true;
+}
+
+/* the cart's reply count now (0 without a mailbox) */
+static uint32_t dbg_reply_seq_now(wc_host_t* host) {
+    static dbg_field f[1024];
+    uint8_t* mem; uint32_t size;
+    int n = dbg_fields(host, f, 1024, &mem, &size);
+    const dbg_field* seq = dbg_find(f, n, mem, size, "dbg.reply_seq");
+    uint32_t s = 0;
+    if (seq && seq->ptr + 4 <= size) memcpy(&s, mem + seq->ptr, 4);
+    return s;
+}
+
+/* a file's bytes into a bytes debug field (the rest of the field is left as it was, but for one NUL after) */
+static bool dbg_write_field(wc_host_t* host, const char* name, const char* path) {
+    static dbg_field f[1024];
+    uint8_t* mem; uint32_t size;
+    int n = dbg_fields(host, f, 1024, &mem, &size);
+    const dbg_field* fld = dbg_find(f, n, mem, size, name);
+    FILE* in = fld && fld->type == 8 && fld->ptr + fld->len <= size ? fopen(path, "rb") : NULL;
+    if (!in) { fprintf(stderr, "wasmcart: --debug-file: no bytes field %s, or cannot read %s\n", name, path); return false; }
+    size_t got = fread(mem + fld->ptr, 1, fld->len, in);
+    bool whole = fgetc(in) == EOF;
+    fclose(in);
+    if (got < fld->len) mem[fld->ptr + got] = 0;
+    if (!whole) fprintf(stderr, "wasmcart: --debug-file: %s is larger than the field %s (%u bytes): cut\n", path, name, fld->len);
+    else fprintf(stderr, "wasmcart: debug field %s <- %zu bytes\n", name, got);
+    return whole;
+}
+
+// --debug-file: requests appended to a file while the cart runs (a dev loop:
+// a tool appends lines, the player follows). Lines are taken in order. A
+// 'cmd' holds the lines after it until the cart has answered, so
+// "field ..., cmd ..., shot ..." writes the field, runs the request and saves
+// the first frame drawn after it. A line is taken once its newline is
+// there, so a tool may write one in pieces. Host side only, as --debug-cmd
+// is. test/debug_file_test.sh.
+static FILE* dbg_file;
+static bool dbg_file_waiting;       /* a cmd was posted, its reply has not come */
+static uint32_t dbg_file_reply_seq;
+static char dbg_file_shot[1024];    /* a 'shot' asked for the frame just drawn */
+
+static void dbg_file_pump(wc_host_t* host, bool after_frame) {
+    if (!dbg_file) return;
+    if (dbg_file_waiting) {
+        if (!after_frame || !dbg_poll_reply(host, &dbg_file_reply_seq)) return;
+        dbg_file_waiting = false;
+    }
+    static char line[8192];
+    for (;;) {
+        long at = ftell(dbg_file);
+        clearerr(dbg_file);
+        if (!fgets(line, sizeof line, dbg_file)) return;
+        size_t len = strlen(line);
+        if (!len || line[len - 1] != '\n') { fseek(dbg_file, at, SEEK_SET); return; } /* a line still being written */
+        line[--len] = 0;
+        if (len && line[len - 1] == '\r') line[--len] = 0;
+        if (!strncmp(line, "cmd ", 4)) {
+            dbg_file_reply_seq = dbg_reply_seq_now(host); /* the reply waited for is the one after this */
+            if (!dbg_post(host, line + 4)) continue;
+            dbg_file_waiting = true;
+            return;
+        }
+        if (!strncmp(line, "field ", 6)) {
+            char* sp = strchr(line + 6, ' ');
+            if (sp) { *sp = 0; dbg_write_field(host, line + 6, sp + 1); }
+            continue;
+        }
+        if (!strncmp(line, "shot ", 5) || !strncmp(line, "dump ", 5)) {
+            if (!after_frame) { fseek(dbg_file, at, SEEK_SET); return; } /* of a frame: after the next one */
+            if (line[0] == 'd') { dbg_dump(host, line + 5); continue; }
+            snprintf(dbg_file_shot, sizeof dbg_file_shot, "%s", line + 5);
+            return; /* one shot a frame: a second 'shot' takes the next frame */
+        }
+        if (len) fprintf(stderr, "wasmcart: --debug-file: unknown request '%s'\n", line);
+    }
 }
 
 // ─── Save data ──────────────────────────────────────────────────────────
@@ -530,6 +611,13 @@ int main(int argc, char* argv[]) {
             if (dump_count == MAX_DUMPS) { fprintf(stderr, "wasmcart: too many --debug-dump\n"); return 1; }
             dump_frame[dump_count] = atol(argv[++i]);
             dump_path[dump_count++] = argv[++i];
+        }
+        else if (strcmp(argv[i], "--debug-file") == 0 && i + 1 < argc) {
+            const char* p = argv[++i];
+            FILE* mk = fopen(p, "ab"); /* it may not exist yet; it is read from its start, so hand over a new or empty one */
+            if (mk) fclose(mk);
+            dbg_file = fopen(p, "rb");
+            if (!dbg_file) { fprintf(stderr, "wasmcart: --debug-file: cannot open %s\n", p); return 1; }
         }
         else if (strcmp(argv[i], "--debug-cmd") == 0 && i + 2 < argc) {
             if (dbg_cmd_count == MAX_DBG_CMDS) { fprintf(stderr, "wasmcart: too many --debug-cmd\n"); return 1; }
@@ -1041,6 +1129,7 @@ int main(int argc, char* argv[]) {
         // --debug-cmd: requests due before this frame (the cart answers at its start)
         for (int k = 0; k < dbg_cmd_count; k++)
             if (dbg_cmd_frame[k] == (long)frame_count) dbg_post(host, dbg_cmd_text[k]);
+        dbg_file_pump(host, false);
 
         // Run frame
         wc_host_run_frame(host);
@@ -1059,6 +1148,14 @@ int main(int argc, char* argv[]) {
         }
         for (int d = 0; d < dump_count; d++)
             if ((long)frame_count == dump_frame[d]) dbg_dump(host, dump_path[d]);
+        dbg_file_pump(host, true);
+        if (dbg_file_shot[0]) { /* 'shot FILE': this frame, by the --shot code below */
+            static char path[1024];
+            memcpy(path, dbg_file_shot, sizeof path);
+            dbg_file_shot[0] = 0;
+            shot_path = path;
+            shot_frame = (long)frame_count;
+        }
 
         // After first frame: cart may have resized (Godot reads host_info and reconfigures)
         // Resize redirect FBO to match actual render dimensions
