@@ -16,6 +16,7 @@ extern "C" {
 #include <GLES3/gl32.h>
 #include <GLES2/gl2ext.h>
 #include <string.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <time.h>
 }
@@ -179,6 +180,66 @@ struct GLProfScope {
     }
 };
 
+// WASMCART_GL_ERRORS=1: glGetError after every GL import, and the call that
+// raised an error logged with its arguments (the first 100). GL keeps an error
+// until someone asks, so the draw call that happens to ask next is rarely the
+// call at fault. An error already pending when an import starts was raised
+// outside the imports (the host's own GL between frames) and is logged as
+// such. The cart's own glGetError then finds nothing: this is for finding a
+// call, not for running a game. Off, it costs one predictable branch a call.
+extern "C" { int wc_gl_err_trace = 0; }
+static int _gl_err_lines = 0;
+enum { GL_ERR_TRACE_MAX = 100 };
+struct GLErrArgs {
+    char s[256]; int n = 0;
+    GLErrArgs() { s[0] = 0; }
+    void sep() { if (n && n < (int)sizeof s - 2) { s[n++] = ','; s[n++] = ' '; s[n] = 0; } }
+    void add(int32_t v) {
+        sep();
+        n += snprintf(s + n, sizeof s - n, (v > -65536 && v < 0x1000) ? "%d" : "0x%x", v);
+        if (n >= (int)sizeof s) n = sizeof s - 1;
+    }
+    void add(float v) { sep(); n += snprintf(s + n, sizeof s - n, "%g", (double)v); if (n >= (int)sizeof s) n = sizeof s - 1; }
+    void add(int64_t v) { sep(); n += snprintf(s + n, sizeof s - n, "%lld", (long long)v); if (n >= (int)sizeof s) n = sizeof s - 1; }
+};
+static void _gl_err_slow_args(GLErrArgs& out, const v8::FunctionCallbackInfo<v8::Value>& info) {
+    for (int i = 0; i < info.Length(); i++) {
+        v8::Local<v8::Value> v = info[i];
+        if (v->IsInt32()) out.add(v.As<v8::Int32>()->Value());
+        else if (v->IsBigInt()) out.add(v.As<v8::BigInt>()->Int64Value());
+        else if (v->IsNumber()) out.add((float)v.As<v8::Number>()->Value());
+        else out.add((int32_t)0);
+    }
+}
+static const char* _gl_err_name(GLenum e) {
+    switch (e) {
+        case GL_INVALID_ENUM: return "GL_INVALID_ENUM";
+        case GL_INVALID_VALUE: return "GL_INVALID_VALUE";
+        case GL_INVALID_OPERATION: return "GL_INVALID_OPERATION";
+        case GL_INVALID_FRAMEBUFFER_OPERATION: return "GL_INVALID_FRAMEBUFFER_OPERATION";
+        case GL_OUT_OF_MEMORY: return "GL_OUT_OF_MEMORY";
+        default: return "?";
+    }
+}
+static void _gl_err_line(GLenum e, const char* name, const char* args, bool pending) {
+    if (_gl_err_lines == GL_ERR_TRACE_MAX) wc_log("wasmcart: GL error trace: %d errors shown, the rest are not\n", GL_ERR_TRACE_MAX);
+    if (_gl_err_lines++ >= GL_ERR_TRACE_MAX) return;
+    if (pending) wc_log("wasmcart: GL error 0x%04x (%s) was pending before %s: raised outside the cart's GL imports\n", e, _gl_err_name(e), name);
+    else wc_log("wasmcart: GL error 0x%04x (%s) from %s(%s)\n", e, _gl_err_name(e), name, args);
+}
+// the errors pending now (a context may hold several flags; at most 8 are read)
+static inline void _gl_err_before(const char* name) {
+    if (!p_glGetError || !strcmp(name, "glGetError")) return;
+    for (int i = 0; i < 8; i++) { GLenum e = p_glGetError(); if (!e) break; _gl_err_line(e, name, "", true); }
+}
+template <class Args> static inline void _gl_err_after(const char* name, Args&& fill) {
+    if (!p_glGetError || !strcmp(name, "glGetError")) return;
+    GLenum e = p_glGetError();
+    if (!e) return;
+    GLErrArgs a; fill(a);
+    do { _gl_err_line(e, name, a.s, false); } while ((e = p_glGetError()) && _gl_err_lines < GL_ERR_TRACE_MAX + 8);
+}
+
 // Each GL import has two entry points that share one body:
 //   _cb_glXxx    the V8 FunctionCallback (a JavaScript caller, or a call V8
 //                cannot make directly), which unpacks the arguments from JS
@@ -237,6 +298,12 @@ struct GLFastArgs {
         GLProfScope _prof(_nm_##name); \
         wc_refresh_memory(_host); \
         GLSlowArgs _a{_info}; \
+        if (wc_gl_err_trace) { \
+            _gl_err_before(_nm_##name); \
+            _body_##name(_a); \
+            _gl_err_after(_nm_##name, [&](GLErrArgs& o) { _gl_err_slow_args(o, _info); }); \
+            return; \
+        } \
         _body_##name(_a); \
     }
 
@@ -268,7 +335,13 @@ static R gl_fast(v8::Local<v8::Value>, P... p) {
     int k = 0;
     (a.put(k++, p), ...);
     (void)k;
-    Body(a);
+    if (wc_gl_err_trace) {
+        _gl_err_before(Name);
+        Body(a);
+        _gl_err_after(Name, [&](GLErrArgs& o) { (o.add(p), ...); });
+    } else {
+        Body(a);
+    }
     if constexpr (!std::is_void_v<R>) return (R)a.r;
 }
 template <GLSig S, void (*Body)(GLFastArgs&), const char* Name, size_t... I>
@@ -1594,6 +1667,12 @@ extern "C" void wc_gl_imports_init(wc_host_t* host) {
 extern "C" void wc_gl_build_v8_imports(v8::Isolate* isolate, v8::Local<v8::Context> context,
     v8::Local<v8::Object> gl_obj, v8::Local<v8::Object> env_obj, wc_host_t* host) {
     _host = host;
+    {
+        const char* tr = getenv("WASMCART_GL_ERRORS");
+        wc_gl_err_trace = tr && *tr && strcmp(tr, "0") != 0;
+        _gl_err_lines = 0;
+        if (wc_gl_err_trace) wc_log("wasmcart: GL error trace on (WASMCART_GL_ERRORS): glGetError after every GL import\n");
+    }
     // Cart pointers from a previous cart are meaningless in this one.
     _glstring_cache.clear();
     _gl_mappings.clear();
