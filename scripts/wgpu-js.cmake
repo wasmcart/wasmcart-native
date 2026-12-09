@@ -17,6 +17,9 @@ if(NOT EXISTS "${SRC}/host.js")
     message(FATAL_ERROR "WebGPU: no host.js in ${SRC} (WASMCART_WGPU_JS_DIR must be a wasmcart checkout's src/wgpu)")
 endif()
 
+# Script mode (-P) starts every policy at OLD on CMake 3 (IN_LIST is CMP0057); set them as the build does.
+cmake_minimum_required(VERSION 3.16)
+
 function(wgpu_copy from to_dir)
     execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${from}" "${to_dir}/" RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
