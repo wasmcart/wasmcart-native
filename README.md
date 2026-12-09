@@ -514,6 +514,10 @@ and `glUnmapBuffer` allocate in cart memory) has only the callback. Imports
 find cart memory through its backing store (`wc_refresh_memory`), with no
 V8 call. Key non-obvious behaviors:
 
+**The reference host's calls**: wasmcart's JavaScript host (`src/webgl_imports.js`) serves more GL than `wasmcart.h` declares, and engines import those calls with declarations of their own: three.c asks what a framebuffer's colour attachment holds (`glGetFramebufferAttachmentParameteriv`), cartwheel runs occlusion queries (`glBeginQuery`, `glEndQuery`, `glGetQueryObjectuiv`). An import this host lacks is stubbed (it does nothing and returns 0, and the log says `stubbed missing import gl.<name>`), so the cart reads its own uninitialised answer. Every GL function the JavaScript host serves is served here too; `test/gl_parity_test.sh` asks each question. On the cart's framebuffer 0 (the redirect FBO) `GL_BACK`, `GL_DEPTH` and `GL_STENCIL` are answered from the redirect's attachments, and its object type is the default framebuffer.
+
+**Finding the call behind a GL error**: GL keeps an error until someone asks, so the call that reports it is rarely the call at fault. `WASMCART_GL_ERRORS=1` asks after every import and logs `GL error 0x0501 (GL_INVALID_VALUE) from glTexStorage2D(...)` with the call's arguments; an error already pending when an import starts was raised by the host's own GL and is logged as such.
+
 **FBO Redirect**: All `glBindFramebuffer(GL_FRAMEBUFFER, 0)` calls are intercepted and redirected to a capture FBO. This lets the host blit the cart's output to the screen with letterboxing. `glClear` on the redirect FBO is suppressed after a cart blit to prevent wiping captured content.
 
 **GL Version Filtering**: `glGetString(GL_VERSION)` returns `"OpenGL ES 3.0 wasmcart"` regardless of actual driver. Extensions are filtered to a WebGL2-compatible subset (7 extensions). This prevents Skia/Ganesh from probing for ES 3.1+ functions that aren't in the WASM import table. 28 ES 3.1+ functions are registered as no-op stubs for safety.

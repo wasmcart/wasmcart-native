@@ -7,6 +7,29 @@
 
 typedef void* (*wc_proc_loader_t)(const char*);
 
+// served to carts since the reference host serves them (gl_imports.cpp, "Calls the reference host serves")
+PFNGLTEXPARAMETERFVPROC p_glTexParameterfv = NULL;
+PFNGLVERTEXATTRIB1FPROC p_glVertexAttrib1f = NULL;
+PFNGLVERTEXATTRIB2FPROC p_glVertexAttrib2f = NULL;
+PFNGLVERTEXATTRIB3FPROC p_glVertexAttrib3f = NULL;
+PFNGLVERTEXATTRIB4FPROC p_glVertexAttrib4f = NULL;
+PFNGLSAMPLECOVERAGEPROC p_glSampleCoverage = NULL;
+PFNGLBEGINQUERYPROC p_glBeginQuery = NULL;
+PFNGLENDQUERYPROC p_glEndQuery = NULL;
+PFNGLGETQUERYOBJECTUIVPROC p_glGetQueryObjectuiv = NULL;
+PFNGLGETSHADERSOURCEPROC p_glGetShaderSource = NULL;
+PFNGLGETSHADERPRECISIONFORMATPROC p_glGetShaderPrecisionFormat = NULL;
+PFNGLGETBUFFERPARAMETERIVPROC p_glGetBufferParameteriv = NULL;
+PFNGLGETRENDERBUFFERPARAMETERIVPROC p_glGetRenderbufferParameteriv = NULL;
+PFNGLISFRAMEBUFFERPROC p_glIsFramebuffer = NULL;
+PFNGLISRENDERBUFFERPROC p_glIsRenderbuffer = NULL;
+PFNGLGETVERTEXATTRIBIVPROC p_glGetVertexAttribiv = NULL;
+PFNGLGETVERTEXATTRIBFVPROC p_glGetVertexAttribfv = NULL;
+PFNGLGETVERTEXATTRIBPOINTERVPROC p_glGetVertexAttribPointerv = NULL;
+PFNGLGETTEXPARAMETERIVPROC p_glGetTexParameteriv = NULL;
+PFNGLGETTEXPARAMETERFVPROC p_glGetTexParameterfv = NULL;
+PFNGLGETUNIFORMIVPROC p_glGetUniformiv = NULL;
+PFNGLGETUNIFORMFVPROC p_glGetUniformfv = NULL;
 PFNGLACTIVETEXTUREPROC p_glActiveTexture = NULL;
 PFNGLATTACHSHADERPROC p_glAttachShader = NULL;
 PFNGLBEGINTRANSFORMFEEDBACKPROC p_glBeginTransformFeedback = NULL;
@@ -359,5 +382,27 @@ int wc_gl_procs_load(void* get_proc) {
     p_glVertexAttribIPointer = (PFNGLVERTEXATTRIBIPOINTERPROC)L("glVertexAttribIPointer");
     p_glVertexAttribPointer = (PFNGLVERTEXATTRIBPOINTERPROC)L("glVertexAttribPointer");
     p_glViewport = (PFNGLVIEWPORTPROC)L("glViewport");
+    p_glTexParameterfv = (PFNGLTEXPARAMETERFVPROC)L("glTexParameterfv");
+    p_glVertexAttrib1f = (PFNGLVERTEXATTRIB1FPROC)L("glVertexAttrib1f");
+    p_glVertexAttrib2f = (PFNGLVERTEXATTRIB2FPROC)L("glVertexAttrib2f");
+    p_glVertexAttrib3f = (PFNGLVERTEXATTRIB3FPROC)L("glVertexAttrib3f");
+    p_glVertexAttrib4f = (PFNGLVERTEXATTRIB4FPROC)L("glVertexAttrib4f");
+    p_glSampleCoverage = (PFNGLSAMPLECOVERAGEPROC)L("glSampleCoverage");
+    p_glBeginQuery = (PFNGLBEGINQUERYPROC)L("glBeginQuery");
+    p_glEndQuery = (PFNGLENDQUERYPROC)L("glEndQuery");
+    p_glGetQueryObjectuiv = (PFNGLGETQUERYOBJECTUIVPROC)L("glGetQueryObjectuiv");
+    p_glGetShaderSource = (PFNGLGETSHADERSOURCEPROC)L("glGetShaderSource");
+    p_glGetShaderPrecisionFormat = (PFNGLGETSHADERPRECISIONFORMATPROC)L("glGetShaderPrecisionFormat");
+    p_glGetBufferParameteriv = (PFNGLGETBUFFERPARAMETERIVPROC)L("glGetBufferParameteriv");
+    p_glGetRenderbufferParameteriv = (PFNGLGETRENDERBUFFERPARAMETERIVPROC)L("glGetRenderbufferParameteriv");
+    p_glIsFramebuffer = (PFNGLISFRAMEBUFFERPROC)L("glIsFramebuffer");
+    p_glIsRenderbuffer = (PFNGLISRENDERBUFFERPROC)L("glIsRenderbuffer");
+    p_glGetVertexAttribiv = (PFNGLGETVERTEXATTRIBIVPROC)L("glGetVertexAttribiv");
+    p_glGetVertexAttribfv = (PFNGLGETVERTEXATTRIBFVPROC)L("glGetVertexAttribfv");
+    p_glGetVertexAttribPointerv = (PFNGLGETVERTEXATTRIBPOINTERVPROC)L("glGetVertexAttribPointerv");
+    p_glGetTexParameteriv = (PFNGLGETTEXPARAMETERIVPROC)L("glGetTexParameteriv");
+    p_glGetTexParameterfv = (PFNGLGETTEXPARAMETERFVPROC)L("glGetTexParameterfv");
+    p_glGetUniformiv = (PFNGLGETUNIFORMIVPROC)L("glGetUniformiv");
+    p_glGetUniformfv = (PFNGLGETUNIFORMFVPROC)L("glGetUniformfv");
     return 1;
 }

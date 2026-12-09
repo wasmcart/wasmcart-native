@@ -133,6 +133,28 @@ extern PFNGLFRONTFACEPROC p_glFrontFace;
 extern PFNGLGENBUFFERSPROC p_glGenBuffers;
 extern PFNGLGENERATEMIPMAPPROC p_glGenerateMipmap;
 extern PFNGLGENFRAMEBUFFERSPROC p_glGenFramebuffers;
+extern PFNGLTEXPARAMETERFVPROC p_glTexParameterfv;
+extern PFNGLVERTEXATTRIB1FPROC p_glVertexAttrib1f;
+extern PFNGLVERTEXATTRIB2FPROC p_glVertexAttrib2f;
+extern PFNGLVERTEXATTRIB3FPROC p_glVertexAttrib3f;
+extern PFNGLVERTEXATTRIB4FPROC p_glVertexAttrib4f;
+extern PFNGLSAMPLECOVERAGEPROC p_glSampleCoverage;
+extern PFNGLBEGINQUERYPROC p_glBeginQuery;
+extern PFNGLENDQUERYPROC p_glEndQuery;
+extern PFNGLGETQUERYOBJECTUIVPROC p_glGetQueryObjectuiv;
+extern PFNGLGETSHADERSOURCEPROC p_glGetShaderSource;
+extern PFNGLGETSHADERPRECISIONFORMATPROC p_glGetShaderPrecisionFormat;
+extern PFNGLGETBUFFERPARAMETERIVPROC p_glGetBufferParameteriv;
+extern PFNGLGETRENDERBUFFERPARAMETERIVPROC p_glGetRenderbufferParameteriv;
+extern PFNGLISFRAMEBUFFERPROC p_glIsFramebuffer;
+extern PFNGLISRENDERBUFFERPROC p_glIsRenderbuffer;
+extern PFNGLGETVERTEXATTRIBIVPROC p_glGetVertexAttribiv;
+extern PFNGLGETVERTEXATTRIBFVPROC p_glGetVertexAttribfv;
+extern PFNGLGETVERTEXATTRIBPOINTERVPROC p_glGetVertexAttribPointerv;
+extern PFNGLGETTEXPARAMETERIVPROC p_glGetTexParameteriv;
+extern PFNGLGETTEXPARAMETERFVPROC p_glGetTexParameterfv;
+extern PFNGLGETUNIFORMIVPROC p_glGetUniformiv;
+extern PFNGLGETUNIFORMFVPROC p_glGetUniformfv;
 extern PFNGLGENQUERIESPROC p_glGenQueries;
 extern PFNGLGENRENDERBUFFERSPROC p_glGenRenderbuffers;
 extern PFNGLGENSAMPLERSPROC p_glGenSamplers;
@@ -408,6 +430,28 @@ extern PFNGLVIEWPORTPROC p_glViewport;
 #define glVertexAttribIPointer p_glVertexAttribIPointer
 #define glVertexAttribPointer p_glVertexAttribPointer
 #define glViewport wc_trk_glViewport
+#define glTexParameterfv p_glTexParameterfv
+#define glVertexAttrib1f p_glVertexAttrib1f
+#define glVertexAttrib2f p_glVertexAttrib2f
+#define glVertexAttrib3f p_glVertexAttrib3f
+#define glVertexAttrib4f p_glVertexAttrib4f
+#define glSampleCoverage p_glSampleCoverage
+#define glBeginQuery p_glBeginQuery
+#define glEndQuery p_glEndQuery
+#define glGetQueryObjectuiv p_glGetQueryObjectuiv
+#define glGetShaderSource p_glGetShaderSource
+#define glGetShaderPrecisionFormat p_glGetShaderPrecisionFormat
+#define glGetBufferParameteriv p_glGetBufferParameteriv
+#define glGetRenderbufferParameteriv p_glGetRenderbufferParameteriv
+#define glIsFramebuffer p_glIsFramebuffer
+#define glIsRenderbuffer p_glIsRenderbuffer
+#define glGetVertexAttribiv p_glGetVertexAttribiv
+#define glGetVertexAttribfv p_glGetVertexAttribfv
+#define glGetVertexAttribPointerv p_glGetVertexAttribPointerv
+#define glGetTexParameteriv p_glGetTexParameteriv
+#define glGetTexParameterfv p_glGetTexParameterfv
+#define glGetUniformiv p_glGetUniformiv
+#define glGetUniformfv p_glGetUniformfv
 
 #ifdef __cplusplus
 }

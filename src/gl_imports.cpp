@@ -1082,6 +1082,75 @@ GL_REG(glUnmapBuffer, 1, 1, {
 GL_REG(glVertexAttrib4fv, 2, 0, glVertexAttrib4fv(A_U32(0), (const GLfloat*)wptr(A_U32(1))))
 GL_REG(glTexParameteriv, 3, 0, glTexParameteriv(A_U32(0), A_U32(1), (const GLint*)wptr(A_U32(2))))
 
+// ─── Calls the reference host serves ──────────────────────────────────────
+// wasmcart's JavaScript host (src/webgl_imports.js) serves these, wasmcart.h
+// does not declare them, and this host did not have them: a cart importing one
+// got the stub for a missing import, which does nothing and returns 0. three.c
+// asks a framebuffer what its colour attachment holds
+// (glGetFramebufferAttachmentParameteriv) and cartwheel runs occlusion queries
+// (glBeginQuery / glEndQuery / glGetQueryObjectuiv); neither got an answer.
+// test/gl_parity_test.sh.
+
+GL_REG(glBeginQuery, 2, 0, glBeginQuery(A_U32(0), A_U32(1)))
+GL_REG(glEndQuery, 1, 0, glEndQuery(A_U32(0)))
+GL_REG(glGetQueryObjectuiv, 3, 0, glGetQueryObjectuiv(A_U32(0), A_U32(1), (GLuint*)wptr(A_U32(2))))
+// GLES 3 has only the unsigned form
+GL_REG(glGetQueryObjectiv, 3, 0, glGetQueryObjectuiv(A_U32(0), A_U32(1), (GLuint*)wptr(A_U32(2))))
+
+// The cart's framebuffer 0 is the redirect FBO unless it draws straight into
+// the window: there its attachments are GL_BACK, GL_DEPTH and GL_STENCIL to
+// the cart, and colour attachment 0 and the depth and stencil attachments to
+// the driver.
+GL_REG(glGetFramebufferAttachmentParameteriv, 4, 0, {
+    GLenum target = A_U32(0);
+    GLenum attachment = A_U32(1);
+    if (_redirect_fbo && !_direct && (attachment == GL_BACK || attachment == GL_DEPTH || attachment == GL_STENCIL)) {
+        GLint bound = 0;
+        glGetIntegerv(target == GL_READ_FRAMEBUFFER ? GL_READ_FRAMEBUFFER_BINDING : GL_DRAW_FRAMEBUFFER_BINDING, &bound);
+        if ((GLuint)bound == _redirect_fbo) {
+            if (A_U32(2) == GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) { /* the cart's default framebuffer, not our texture */
+                GLint type = GL_FRAMEBUFFER_DEFAULT;
+                if (A_U32(3)) memcpy(wptr(A_U32(3)), &type, 4);
+                return;
+            }
+            attachment = attachment == GL_BACK ? GL_COLOR_ATTACHMENT0 : attachment == GL_DEPTH ? GL_DEPTH_ATTACHMENT : GL_STENCIL_ATTACHMENT;
+        }
+    }
+    glGetFramebufferAttachmentParameteriv(target, attachment, A_U32(2), (GLint*)wptr(A_U32(3)));
+})
+GL_REG(glGetRenderbufferParameteriv, 3, 0, glGetRenderbufferParameteriv(A_U32(0), A_U32(1), (GLint*)wptr(A_U32(2))))
+GL_REG(glIsFramebuffer, 1, 1, R_I32(glIsFramebuffer(A_U32(0))))
+GL_REG(glIsRenderbuffer, 1, 1, R_I32(glIsRenderbuffer(A_U32(0))))
+GL_REG(glGetBufferParameteriv, 3, 0, glGetBufferParameteriv(A_U32(0), A_U32(1), (GLint*)wptr(A_U32(2))))
+GL_REG(glGetTexParameteriv, 3, 0, glGetTexParameteriv(A_U32(0), A_U32(1), (GLint*)wptr(A_U32(2))))
+GL_REG(glGetTexParameterfv, 3, 0, glGetTexParameterfv(A_U32(0), A_U32(1), (GLfloat*)wptr(A_U32(2))))
+GL_REG(glTexParameterfv, 3, 0, glTexParameterfv(A_U32(0), A_U32(1), (const GLfloat*)wptr(A_U32(2))))
+GL_REG(glGetUniformiv, 3, 0, glGetUniformiv(A_U32(0), A_I32(1), (GLint*)wptr(A_U32(2))))
+GL_REG(glGetUniformfv, 3, 0, glGetUniformfv(A_U32(0), A_I32(1), (GLfloat*)wptr(A_U32(2))))
+GL_REG(glGetShaderSource, 4, 0, glGetShaderSource(A_U32(0), A_I32(1), A_U32(2) ? (GLsizei*)wptr(A_U32(2)) : NULL, (char*)wptr(A_U32(3))))
+GL_REG(glGetShaderPrecisionFormat, 4, 0, glGetShaderPrecisionFormat(A_U32(0), A_U32(1), (GLint*)wptr(A_U32(2)), (GLint*)wptr(A_U32(3))))
+GL_REG(glGetVertexAttribiv, 3, 0, glGetVertexAttribiv(A_U32(0), A_U32(1), (GLint*)wptr(A_U32(2))))
+GL_REG(glGetVertexAttribfv, 3, 0, glGetVertexAttribfv(A_U32(0), A_U32(1), (GLfloat*)wptr(A_U32(2))))
+// the pointer is a buffer offset (a cart pointer for a client-side array): 32 bits in the cart
+GL_REG(glGetVertexAttribPointerv, 3, 0, {
+    GLuint index = A_U32(0);
+    void* p = NULL;
+    uint32_t out = 0;
+    if (index < MAX_VERTEX_ATTRIBS && _clientAttribs[index].active) out = _clientAttribs[index].wasmPtr;
+    else { glGetVertexAttribPointerv(index, A_U32(1), &p); out = (uint32_t)(uintptr_t)p; }
+    if (A_U32(2)) memcpy(wptr(A_U32(2)), &out, 4);
+})
+GL_REG(glVertexAttrib1f, 2, 0, glVertexAttrib1f(A_U32(0), A_F32(1)))
+GL_REG(glVertexAttrib2f, 3, 0, glVertexAttrib2f(A_U32(0), A_F32(1), A_F32(2)))
+GL_REG(glVertexAttrib3f, 4, 0, glVertexAttrib3f(A_U32(0), A_F32(1), A_F32(2), A_F32(3)))
+GL_REG(glVertexAttrib4f, 5, 0, glVertexAttrib4f(A_U32(0), A_F32(1), A_F32(2), A_F32(3), A_F32(4)))
+GL_REG(glSampleCoverage, 2, 0, glSampleCoverage(A_F32(0), A_U32(1) ? GL_TRUE : GL_FALSE))
+// a mapping here is a copy in cart memory, written back whole by glUnmapBuffer
+GL_REG(glFlushMappedBufferRange, 3, 0, { })
+// no program binaries, as in a browser: no formats, nothing written but a zero length
+GL_REG(glGetProgramBinary, 5, 0, { if (A_U32(2)) memset(wptr(A_U32(2)), 0, 4); })
+GL_REG(glProgramBinary, 4, 0, { })
+
 // ─── GLES 3.1+ functions needed by Skia Ganesh ──────────────────────────
 
 GL_REG(glMemoryBarrier, 1, 0, glMemoryBarrier(A_U32(0)))
@@ -1275,6 +1344,18 @@ static const gl_import_entry_t gl_table[] = {
     GL_E_SLOW(glMapBufferRange, "iiii>i"), GL_E_SLOW(glUnmapBuffer, "i>i"),
     // Extra attribs/params
     GL_E(glVertexAttrib4fv, "ii>"), GL_E(glTexParameteriv, "iii>"),
+    // Calls the reference host serves
+    GL_E(glBeginQuery, "ii>"), GL_E(glEndQuery, "i>"),
+    GL_E(glGetQueryObjectuiv, "iii>"), GL_E(glGetQueryObjectiv, "iii>"),
+    GL_E(glGetFramebufferAttachmentParameteriv, "iiii>"), GL_E(glGetRenderbufferParameteriv, "iii>"),
+    GL_E(glIsFramebuffer, "i>i"), GL_E(glIsRenderbuffer, "i>i"),
+    GL_E(glGetBufferParameteriv, "iii>"), GL_E(glGetTexParameteriv, "iii>"), GL_E(glGetTexParameterfv, "iii>"),
+    GL_E(glTexParameterfv, "iii>"), GL_E(glGetUniformiv, "iii>"), GL_E(glGetUniformfv, "iii>"),
+    GL_E(glGetShaderSource, "iiii>"), GL_E(glGetShaderPrecisionFormat, "iiii>"),
+    GL_E(glGetVertexAttribiv, "iii>"), GL_E(glGetVertexAttribfv, "iii>"), GL_E(glGetVertexAttribPointerv, "iii>"),
+    GL_E(glVertexAttrib1f, "if>"), GL_E(glVertexAttrib2f, "iff>"), GL_E(glVertexAttrib3f, "ifff>"),
+    GL_E(glVertexAttrib4f, "iffff>"), GL_E(glSampleCoverage, "fi>"),
+    GL_E(glFlushMappedBufferRange, "iii>"), GL_E(glGetProgramBinary, "iiiii>"), GL_E(glProgramBinary, "iiii>"),
     // GLES 3.1+ / Skia Ganesh
     GL_E(glMemoryBarrier, "i>"), GL_E(glTexBuffer, "iii>"), GL_E(glTexBufferRange, "iiiii>"),
     GL_E(glPatchParameteri, "ii>"),
