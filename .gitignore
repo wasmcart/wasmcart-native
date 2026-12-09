@@ -1,5 +1,8 @@
 build/
 deps/libnode/
+deps/wgpu/
+deps/sdl2/
+deps/sdl2-src/
 *.tar.gz
 *.zip
 *.o

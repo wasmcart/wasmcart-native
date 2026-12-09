@@ -212,6 +212,22 @@ Linux (x86_64/aarch64), macOS (x86_64/aarch64) and Windows (x86_64).
 Every archive includes WebGPU: keep the `wgpu/` directory beside
 `wasmcart-run`.
 
+Each archive runs on a clean install: the Linux player needs glibc 2.34 or
+newer and the system's GL (`libEGL.so.1`, `libGLESv2.so.2`), and opens X11,
+Wayland and the audio libraries it finds at run time (SDL2 is linked in, built
+from source); macOS needs nothing from Homebrew; Windows needs no Visual C++
+redistributable. `node scripts/check-portable.mjs <linux|macos|windows> <dir>`
+checks an unpacked archive for anything else, and every CI build runs it.
+(WebGPU on Linux also needs the libstdc++ of GCC 12 or newer, which Dawn's
+library from native-dawn links.)
+
+Run with no cart (or options only), the player plays `<name>.wasc` beside it,
+`<name>` being its own file name (`<name>.exe` on Windows; a macOS `.app`'s
+`Contents/Resources/`): rename the player after the game, put the cart beside
+it, and the pair is a game to double-click. The Windows player is a GUI
+program, so no console window opens; its log goes to a redirect, to the
+console it was started from, or with `--console` to a console of its own.
+
 On Linux and macOS, if the binary arrives without its execute bit:
 
 ```bash

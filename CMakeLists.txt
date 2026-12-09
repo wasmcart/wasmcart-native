@@ -86,18 +86,48 @@ endif()
 
 # ─── wasmcart-run (standalone player) ───────────────────────────────────
 
+# macOS: no build-tree LC_RPATH (a Homebrew or deps/ directory) in the binary
+# that ships. Everything it loads is a system library or an @executable_path
+# name of a file in the archive (scripts/check-portable.mjs checks).
+if(APPLE)
+    set(CMAKE_SKIP_BUILD_RPATH ON)
+endif()
+
 if(APPLE)
     # mac_layer.m: NSWindow->CALayer resolution + CAMetalLayer vsync/scale
     # for ANGLE's Metal backend (see src/mac_layer.h).
     add_executable(wasmcart-run src/main.c src/egl_context.c src/mac_layer.m)
     target_link_libraries(wasmcart-run PUBLIC "-framework Cocoa" "-framework QuartzCore")
 else()
-    add_executable(wasmcart-run src/main.c src/egl_context.c)
+    # src/glibc_compat.c: glibc 2.38 symbols libnode.a needs, for a player
+    # linked against an older glibc (empty otherwise)
+    add_executable(wasmcart-run src/main.c src/egl_context.c src/glibc_compat.c)
 endif()
 target_link_libraries(wasmcart-run PRIVATE wasmcart)
+# Windows: a GUI-subsystem program, so no console window opens beside the game
+# (SDL2main.lib supplies WinMain; src/main.c windows_console() still sends
+# the log to a redirect, the console it was started from, or --console)
+if(WIN32)
+    set_target_properties(wasmcart-run PROPERTIES WIN32_EXECUTABLE ON)
+endif()
+
+# Linux: libstdc++ and libgcc linked in, so the player needs no C++ runtime
+# from the system (the release is built on glibc 2.34 with a newer GCC than
+# that system has). Only N-API and libuv are exported (below), so these
+# copies stay private to the executable.
+option(WASMCART_STATIC_RUNTIME "Linux: link libstdc++ and libgcc statically" OFF)
+if(WASMCART_STATIC_RUNTIME AND UNIX AND NOT APPLE)
+    target_link_options(wasmcart-run PRIVATE -static-libstdc++ -static-libgcc)
+endif()
 
 # SDL2 — prefer static linking for single-binary distribution
 set(SDL2_DIR "" CACHE PATH "Path to SDL2 (Windows)")
+# Linux and macOS releases: SDL2 built from source as a static library and
+# installed here (lib/libSDL2.a, include/SDL2, bin/sdl2-config). Linked with
+# what its own sdl2-config --static-libs lists: on Linux SDL opens X11,
+# Wayland, ALSA, PulseAudio, libdecor and udev at run time, so none of them is
+# a link dependency of the player; on macOS only system frameworks.
+set(SDL2_STATIC_PREFIX "" CACHE PATH "Static SDL2 install prefix (Linux, macOS)")
 if(WIN32 AND SDL2_DIR)
     # SDL's VC layout: lib/x64 (its release zip) or lib/arm64 (built in CI).
     if(CMAKE_C_COMPILER_ARCHITECTURE_ID MATCHES "ARM64")
@@ -107,6 +137,23 @@ if(WIN32 AND SDL2_DIR)
     endif()
     target_include_directories(wasmcart-run PRIVATE ${SDL2_DIR}/include)
     target_link_libraries(wasmcart-run PRIVATE ${SDL2_DIR}/lib/${SDL2_ARCH}/SDL2.lib ${SDL2_DIR}/lib/${SDL2_ARCH}/SDL2main.lib)
+    set(SDL2_HANDLED TRUE)
+elseif(SDL2_STATIC_PREFIX AND NOT WIN32)
+    set(SDL2_STATIC "${SDL2_STATIC_PREFIX}/lib/libSDL2.a")
+    if(NOT EXISTS "${SDL2_STATIC}" OR NOT EXISTS "${SDL2_STATIC_PREFIX}/bin/sdl2-config")
+        message(FATAL_ERROR "SDL2_STATIC_PREFIX (${SDL2_STATIC_PREFIX}) has no lib/libSDL2.a or bin/sdl2-config")
+    endif()
+    execute_process(COMMAND sh "${SDL2_STATIC_PREFIX}/bin/sdl2-config" --static-libs
+        OUTPUT_VARIABLE _sdl2_libs OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE _sdl2_rc)
+    if(NOT _sdl2_rc EQUAL 0)
+        message(FATAL_ERROR "sdl2-config --static-libs failed")
+    endif()
+    separate_arguments(_sdl2_libs UNIX_COMMAND "${_sdl2_libs}")
+    # the archive by path, not -L/-lSDL2 (a libSDL2.dylib or .so beside it, or
+    # a system one, must never be picked instead)
+    list(FILTER _sdl2_libs EXCLUDE REGEX "^-L|^-Wl,-rpath|^-lSDL2$|^-lSDL2main$")
+    target_include_directories(wasmcart-run PRIVATE "${SDL2_STATIC_PREFIX}/include")
+    target_link_libraries(wasmcart-run PRIVATE "${SDL2_STATIC}" ${_sdl2_libs})
     set(SDL2_HANDLED TRUE)
 elseif(NOT WIN32)
     find_library(SDL2_STATIC libSDL2.a PATHS
@@ -136,7 +183,7 @@ if(SDL2_STATIC AND NOT SDL2_HANDLED)
             xkbcommon decor-0
             drm gbm)
     endif()
-else()
+elseif(NOT SDL2_HANDLED)
     # Fallback to shared SDL2
     find_package(PkgConfig)
     if(PKG_CONFIG_FOUND)
@@ -165,7 +212,9 @@ else()
 endif()
 
 # SDL2 headers (needed regardless of static/shared)
-find_path(SDL2_INCLUDE SDL2/SDL.h)
+if(NOT SDL2_STATIC_PREFIX)
+    find_path(SDL2_INCLUDE SDL2/SDL.h)
+endif()
 if(SDL2_INCLUDE)
     target_include_directories(wasmcart-run PRIVATE ${SDL2_INCLUDE})
 endif()

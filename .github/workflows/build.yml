@@ -44,12 +44,12 @@ jobs:
           curl -sL https://github.com/wasmcart/build-libnode/releases/download/${{ env.LIBNODE_VERSION }}/libnode-linux-x86_64.tar.gz | tar xz -C deps/libnode
       - name: Fetch WebGPU support
         run: sh scripts/fetch-wgpu-deps.sh linux-x64 deps/wgpu
-      - name: Build
-        run: |
-          mkdir build && cd build
-          cmake .. -DWASMCART_WGPU_JS_DIR=$GITHUB_WORKSPACE/deps/wgpu/wasmcart/src/wgpu \
-                   -DNATIVE_DAWN_DIR=$GITHUB_WORKSPACE/deps/wgpu/native-dawn
-          make -j$(nproc)
+      # On glibc 2.34 (almalinux:9), so the player runs on every distribution
+      # from that one on; GCC 13 with libstdc++ linked in and SDL2 static from
+      # source (its X11, Wayland and audio backends opened at run time). The
+      # runner itself then runs the tests below on the binary built there.
+      - name: Build (almalinux:9 container)
+        run: docker run --rm -v "$PWD:$PWD" -w "$PWD" almalinux:9 sh scripts/build-linux-release.sh "$(id -u):$(id -g)"
       - name: Smoke test
         run: |
           # V8 + WASM init test — SDL will fail (no display) but cart should load
@@ -96,6 +96,7 @@ jobs:
           sh test/pacing_test.sh build/wasmcart-run
           sh test/thread_death_test.sh build/wasmcart-run
           sh test/debug_file_test.sh build/wasmcart-run
+          sh test/beside_cart_test.sh build/wasmcart-run
           sh test/wgpu_js_test.sh build
       - name: WebGPU window test
         run: xvfb-run -a -s "-screen 0 640x480x24" sh test/wgpu_window_test.sh build/wasmcart-run
@@ -112,6 +113,18 @@ jobs:
         run: |
           strip build/wasmcart-run || true   # already stripped in Smoke test
           tar czf wasmcart-native-linux-x86_64.tar.gz -C build wasmcart-run wgpu
+      # The archive on a clean machine: nothing beyond glibc 2.34 and system
+      # GL. Its control: v0.17.0's archive (built on the runner's own glibc,
+      # with Ubuntu's SDL2) must fail the same check.
+      - name: Portable check
+        run: |
+          mkdir -p portable control
+          tar xzf wasmcart-native-linux-x86_64.tar.gz -C portable
+          node scripts/check-portable.mjs linux portable
+          curl -sfL https://github.com/wasmcart/wasmcart-native/releases/download/v0.17.0/wasmcart-native-linux-x86_64.tar.gz | tar xz -C control
+          if node scripts/check-portable.mjs linux control; then echo "control: v0.17.0 passed the check, and must not"; exit 1; fi
+          echo "control: v0.17.0 fails the check, as it must"
+          rm -rf portable control
       - uses: actions/upload-artifact@v7
         with:
           name: wasmcart-native-linux-x86_64
@@ -135,12 +148,12 @@ jobs:
           curl -sL https://github.com/wasmcart/build-libnode/releases/download/${{ env.LIBNODE_VERSION }}/libnode-linux-aarch64.tar.gz | tar xz -C deps/libnode
       - name: Fetch WebGPU support
         run: sh scripts/fetch-wgpu-deps.sh linux-arm64 deps/wgpu
-      - name: Build
-        run: |
-          mkdir build && cd build
-          cmake .. -DWASMCART_WGPU_JS_DIR=$GITHUB_WORKSPACE/deps/wgpu/wasmcart/src/wgpu \
-                   -DNATIVE_DAWN_DIR=$GITHUB_WORKSPACE/deps/wgpu/native-dawn
-          make -j$(nproc)
+      # On glibc 2.34 (almalinux:9), so the player runs on every distribution
+      # from that one on; GCC 13 with libstdc++ linked in and SDL2 static from
+      # source (its X11, Wayland and audio backends opened at run time). The
+      # runner itself then runs the tests below on the binary built there.
+      - name: Build (almalinux:9 container)
+        run: docker run --rm -v "$PWD:$PWD" -w "$PWD" almalinux:9 sh scripts/build-linux-release.sh "$(id -u):$(id -g)"
       - name: Smoke test
         run: |
           # A plain kill+wait is NOT enough here: libnode/V8 can still be
@@ -186,6 +199,7 @@ jobs:
           sh test/pacing_test.sh build/wasmcart-run
           sh test/thread_death_test.sh build/wasmcart-run
           sh test/debug_file_test.sh build/wasmcart-run
+          sh test/beside_cart_test.sh build/wasmcart-run
           sh test/wgpu_js_test.sh build
       - name: WebGPU window test
         run: xvfb-run -a -s "-screen 0 640x480x24" sh test/wgpu_window_test.sh build/wasmcart-run
@@ -202,6 +216,18 @@ jobs:
         run: |
           strip build/wasmcart-run || true   # already stripped in Smoke test
           tar czf wasmcart-native-linux-aarch64.tar.gz -C build wasmcart-run wgpu
+      # The archive on a clean machine: nothing beyond glibc 2.34 and system
+      # GL. Its control: v0.17.0's archive (built on the runner's own glibc,
+      # with Ubuntu's SDL2) must fail the same check.
+      - name: Portable check
+        run: |
+          mkdir -p portable control
+          tar xzf wasmcart-native-linux-aarch64.tar.gz -C portable
+          node scripts/check-portable.mjs linux portable
+          curl -sfL https://github.com/wasmcart/wasmcart-native/releases/download/v0.17.0/wasmcart-native-linux-aarch64.tar.gz | tar xz -C control
+          if node scripts/check-portable.mjs linux control; then echo "control: v0.17.0 passed the check, and must not"; exit 1; fi
+          echo "control: v0.17.0 fails the check, as it must"
+          rm -rf portable control
       - uses: actions/upload-artifact@v7
         with:
           name: wasmcart-native-linux-aarch64
@@ -212,7 +238,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Install deps
-        run: brew install cmake sdl2
+        run: brew install cmake
       - name: Download ANGLE
         run: |
           mkdir -p deps/angle/lib deps/angle/include
@@ -225,10 +251,14 @@ jobs:
           curl -sL https://github.com/wasmcart/build-libnode/releases/download/${{ env.LIBNODE_VERSION }}/libnode-macos-x86_64.tar.gz | tar xz -C deps/libnode
       - name: Fetch WebGPU support
         run: sh scripts/fetch-wgpu-deps.sh darwin-x64 deps/wgpu
+      # SDL2 static from source: system frameworks only (Homebrew's sdl2 is a
+      # dylib under /opt/homebrew or /usr/local, absent on a clean Mac)
+      - name: Build SDL2
+        run: sh scripts/build-sdl2-static.sh $GITHUB_WORKSPACE/deps/sdl2 deps/sdl2-src
       - name: Build
         run: |
           mkdir build && cd build
-          cmake .. -DANGLE_DIR=../deps/angle \
+          cmake .. -DANGLE_DIR=../deps/angle -DSDL2_STATIC_PREFIX=$GITHUB_WORKSPACE/deps/sdl2 \
                    -DWASMCART_WGPU_JS_DIR=$GITHUB_WORKSPACE/deps/wgpu/wasmcart/src/wgpu \
                    -DNATIVE_DAWN_DIR=$GITHUB_WORKSPACE/deps/wgpu/native-dawn
           make -j$(sysctl -n hw.ncpu)
@@ -256,6 +286,17 @@ jobs:
       - name: Package
         run: |
           tar czf wasmcart-native-macos-x86_64.tar.gz -C build wasmcart-run libEGL.dylib libGLESv2.dylib wgpu
+      # The archive on a clean Mac: system libraries and its own files only.
+      # Its control: v0.17.0's archive (Homebrew's SDL2) must fail the check.
+      - name: Portable check
+        run: |
+          mkdir -p portable control
+          tar xzf wasmcart-native-macos-x86_64.tar.gz -C portable
+          node scripts/check-portable.mjs macos portable
+          curl -sfL https://github.com/wasmcart/wasmcart-native/releases/download/v0.17.0/wasmcart-native-macos-x86_64.tar.gz | tar xz -C control
+          if node scripts/check-portable.mjs macos control; then echo "control: v0.17.0 passed the check, and must not"; exit 1; fi
+          echo "control: v0.17.0 fails the check, as it must"
+          rm -rf portable control
       - uses: actions/upload-artifact@v7
         with:
           name: wasmcart-native-macos-x86_64
@@ -266,7 +307,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Install deps
-        run: brew install cmake sdl2
+        run: brew install cmake
       - name: Download ANGLE
         run: |
           mkdir -p deps/angle/lib deps/angle/include
@@ -278,10 +319,14 @@ jobs:
           curl -sL https://github.com/wasmcart/build-libnode/releases/download/${{ env.LIBNODE_VERSION }}/libnode-macos-aarch64.tar.gz | tar xz -C deps/libnode
       - name: Fetch WebGPU support
         run: sh scripts/fetch-wgpu-deps.sh darwin-arm64 deps/wgpu
+      # SDL2 static from source: system frameworks only (Homebrew's sdl2 is a
+      # dylib under /opt/homebrew or /usr/local, absent on a clean Mac)
+      - name: Build SDL2
+        run: sh scripts/build-sdl2-static.sh $GITHUB_WORKSPACE/deps/sdl2 deps/sdl2-src
       - name: Build
         run: |
           mkdir build && cd build
-          cmake .. -DANGLE_DIR=../deps/angle \
+          cmake .. -DANGLE_DIR=../deps/angle -DSDL2_STATIC_PREFIX=$GITHUB_WORKSPACE/deps/sdl2 \
                    -DWASMCART_WGPU_JS_DIR=$GITHUB_WORKSPACE/deps/wgpu/wasmcart/src/wgpu \
                    -DNATIVE_DAWN_DIR=$GITHUB_WORKSPACE/deps/wgpu/native-dawn
           make -j$(sysctl -n hw.ncpu)
@@ -309,6 +354,17 @@ jobs:
       - name: Package
         run: |
           tar czf wasmcart-native-macos-aarch64.tar.gz -C build wasmcart-run libEGL.dylib libGLESv2.dylib wgpu
+      # The archive on a clean Mac: system libraries and its own files only.
+      # Its control: v0.17.0's archive (Homebrew's SDL2) must fail the check.
+      - name: Portable check
+        run: |
+          mkdir -p portable control
+          tar xzf wasmcart-native-macos-aarch64.tar.gz -C portable
+          node scripts/check-portable.mjs macos portable
+          curl -sfL https://github.com/wasmcart/wasmcart-native/releases/download/v0.17.0/wasmcart-native-macos-aarch64.tar.gz | tar xz -C control
+          if node scripts/check-portable.mjs macos control; then echo "control: v0.17.0 passed the check, and must not"; exit 1; fi
+          echo "control: v0.17.0 fails the check, as it must"
+          rm -rf portable control
       - uses: actions/upload-artifact@v7
         with:
           name: wasmcart-native-macos-aarch64
@@ -393,6 +449,18 @@ jobs:
         run: |
           cd build
           7z a ../wasmcart-native-windows-x86_64.zip wasmcart-run.exe SDL2.dll libEGL.dll libGLESv2.dll wgpu
+      # The zip on a clean Windows: system DLLs and its own. Its control: the
+      # same files without SDL2.dll must fail the check.
+      - name: Portable check
+        shell: bash
+        run: |
+          mkdir -p portable
+          7z x -oportable wasmcart-native-windows-x86_64.zip > /dev/null
+          node scripts/check-portable.mjs windows portable
+          rm portable/SDL2.dll
+          if node scripts/check-portable.mjs windows portable; then echo "control: the zip without SDL2.dll passed the check, and must not"; exit 1; fi
+          echo "control: the zip without SDL2.dll fails the check, as it must"
+          rm -rf portable
       - uses: actions/upload-artifact@v7
         with:
           name: wasmcart-native-windows-x86_64

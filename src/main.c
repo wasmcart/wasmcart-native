@@ -22,6 +22,11 @@
 #include <sys/resource.h>
 #include <unistd.h>
 #endif
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>  // _NSGetExecutablePath
+#elif defined(_WIN32)
+#include <windows.h>
+#endif
 
 #define MAX_CONTROLLERS 4
 
@@ -47,8 +52,68 @@ static void* lazy_gl_proc(const char* name) {
     return egl_is_initialized() ? egl_get_proc_address(name) : NULL;
 }
 
+// The cart a game ships beside its player: <name>.wasc next to <name>
+// (<name>.exe on Windows), or in the bundle's Resources/ for a macOS .app
+// (<name>.app/Contents/MacOS/<name>). Run with no cart, the player plays it,
+// so a renamed player and its cart are a game to double-click. False when
+// there is none.
+static bool cart_beside_exe(char* out, size_t cap) {
+    char exe[4096] = {0};
+#if defined(__linux__)
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (n <= 0) return false;
+    exe[n] = 0;
+#elif defined(__APPLE__)
+    uint32_t sz = sizeof(exe);
+    if (_NSGetExecutablePath(exe, &sz) != 0) return false;
+#elif defined(_WIN32)
+    if (!GetModuleFileNameA(NULL, exe, sizeof(exe))) return false;
+#else
+    return false;
+#endif
+    char* slash = strrchr(exe, '/');
+#ifdef _WIN32
+    char* bslash = strrchr(exe, '\\');
+    if (!slash || (bslash && bslash > slash)) slash = bslash;
+#endif
+    if (!slash) return false;
+    char stem[1024];
+    snprintf(stem, sizeof(stem), "%s", slash + 1);
+#ifdef _WIN32
+    size_t sl = strlen(stem);
+    if (sl > 4 && _stricmp(stem + sl - 4, ".exe") == 0) stem[sl - 4] = 0;
+#endif
+    *slash = 0;  // exe is now its directory
+    const char* where[] = { "", "/../Resources" };
+    for (int i = 0; i < 2; i++) {
+        snprintf(out, cap, "%s%s/%s.wasc", exe, where[i], stem);
+        FILE* f = fopen(out, "rb");
+        if (f) { fclose(f); return true; }
+    }
+    return false;
+}
+
+#ifdef _WIN32
+// Release builds are GUI-subsystem programs (no console window opens beside
+// the game). Their log still reaches a console: output the parent redirected
+// (a file, a pipe) stays as it is; otherwise stdout and stderr go to the
+// console the player was started from, or with --console to a new one.
+static void windows_console(int argc, char* argv[]) {
+    bool want = false;
+    for (int i = 1; i < argc; i++) if (strcmp(argv[i], "--console") == 0) want = true;
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE), err = GetStdHandle(STD_ERROR_HANDLE);
+    bool out_ok = out && out != INVALID_HANDLE_VALUE && GetFileType(out) != FILE_TYPE_UNKNOWN;
+    bool err_ok = err && err != INVALID_HANDLE_VALUE && GetFileType(err) != FILE_TYPE_UNKNOWN;
+    if (out_ok && err_ok) return;
+    if (!AttachConsole(ATTACH_PARENT_PROCESS) && !(want && AllocConsole())) return;
+    if (!out_ok) freopen("CONOUT$", "w", stdout);
+    if (!err_ok) freopen("CONOUT$", "w", stderr);
+}
+#endif
+
 static void print_usage(const char* argv0) {
     fprintf(stderr, "Usage: %s <cart.wasc|cart.wasm> [options]\n", argv0);
+    fprintf(stderr, "       %s [options]   (plays <name>.wasc beside the player, <name> its own file name)\n", argv0);
     fprintf(stderr, "Options:\n");
     fprintf(stderr, "  --res WxH       Window resolution (e.g. 1920x1080)\n");
     fprintf(stderr, "  --width <N>     Window width (default: 2x cart width)\n");
@@ -57,6 +122,7 @@ static void print_usage(const char* argv0) {
     fprintf(stderr, "  --fullscreen    Start in fullscreen mode\n");
     fprintf(stderr, "  --fps           Show FPS counter\n");
     fprintf(stderr, "  --uncapped      Disable vsync and frame cap\n");
+    fprintf(stderr, "  --console       Windows: open a console for the log when not started from one\n");
     fprintf(stderr, "  --max-memory GB Stop the player (exit 3) once its resident memory passes GB\n");
     fprintf(stderr, "                  (default 10; 0 = no limit)\n");
     fprintf(stderr, "  --fixed-step MS Host clock advances exactly MS per frame (deterministic tests;\n");
@@ -543,12 +609,21 @@ static void persist_sav(wc_host_t* host, const char* sav_path) {
 }
 
 int main(int argc, char* argv[]) {
-    if (argc < 2) {
-        print_usage(argv[0]);
-        return 1;
+#ifdef _WIN32
+    windows_console(argc, argv);
+#endif
+    // no cart named (no arguments, or options only): the one beside the player
+    static char beside[4096];
+    int first_option = 2;
+    const char* cart_path = argc >= 2 ? argv[1] : NULL;
+    if (!cart_path || strncmp(cart_path, "--", 2) == 0) {
+        if (!cart_beside_exe(beside, sizeof(beside))) {
+            print_usage(argv[0]);
+            return 1;
+        }
+        cart_path = beside;
+        first_option = 1;
     }
-
-    const char* cart_path = argv[1];
     int scale = 1;
     bool fullscreen = false;
     bool show_fps = false;
@@ -569,8 +644,10 @@ int main(int argc, char* argv[]) {
     const char* dbg_cmd_text[MAX_DBG_CMDS];
     int dbg_cmd_count = 0;
 
-    for (int i = 2; i < argc; i++) {
-        if (strcmp(argv[i], "--res") == 0 && i + 1 < argc) {
+    for (int i = first_option; i < argc; i++) {
+        if (strcmp(argv[i], "--console") == 0)
+            ;  // Windows: windows_console() above
+        else if (strcmp(argv[i], "--res") == 0 && i + 1 < argc) {
             char* res = argv[++i];
             char* x = strchr(res, 'x');
             if (x) { pref_width = atoi(res); pref_height = atoi(x + 1); }
