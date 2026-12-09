@@ -188,7 +188,17 @@ endif()
 #   -DNATIVE_DAWN_DIR=<native-dawn>/dist/<platform>-<arch>
 set(WASMCART_WGPU_JS_DIR "" CACHE PATH "wasmcart's src/wgpu directory (host.js and the generated glue)")
 set(NATIVE_DAWN_DIR "" CACHE PATH "native-dawn install prefix for this platform")
+# One path without the other used to configure a player with no WebGPU and no
+# word about it.
+if(WASMCART_WGPU_JS_DIR AND NOT NATIVE_DAWN_DIR)
+    message(FATAL_ERROR "WebGPU: WASMCART_WGPU_JS_DIR is set but NATIVE_DAWN_DIR is not. Set both, or neither for a player without WebGPU")
+elseif(NATIVE_DAWN_DIR AND NOT WASMCART_WGPU_JS_DIR)
+    message(FATAL_ERROR "WebGPU: NATIVE_DAWN_DIR is set but WASMCART_WGPU_JS_DIR is not. Set both, or neither for a player without WebGPU")
+endif()
 if(WASMCART_WGPU_JS_DIR AND NATIVE_DAWN_DIR)
+    if(NOT EXISTS "${WASMCART_WGPU_JS_DIR}/host.js")
+        message(FATAL_ERROR "WebGPU: no host.js in WASMCART_WGPU_JS_DIR (${WASMCART_WGPU_JS_DIR}); it must be a wasmcart checkout's src/wgpu")
+    endif()
     # the hot imports call Dawn's C API (src/wgpu_imports.cpp): its headers
     # here, its library resolved at run time from wgpu/
     target_include_directories(wasmcart PRIVATE "${NATIVE_DAWN_DIR}/include")
@@ -228,11 +238,11 @@ if(WASMCART_WGPU_JS_DIR AND NATIVE_DAWN_DIR)
     else()
         set(WGPU_DAWN_FILES "${NATIVE_DAWN_DIR}/lib/dawn.node" "${NATIVE_DAWN_DIR}/lib/libwebgpu_dawn.so")
     endif()
-    set(WGPU_SHARED_JS "")
-    if(EXISTS "${WASMCART_WGPU_JS_DIR}/../cartMemory.js")
-        set(WGPU_SHARED_JS COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${WASMCART_WGPU_JS_DIR}/../cartMemory.js" "${WGPU_OUT}/src/")
-    endif()
+    foreach(_f ${WGPU_DAWN_FILES})
+        if(NOT EXISTS "${_f}")
+            message(FATAL_ERROR "WebGPU: ${_f} is missing (NATIVE_DAWN_DIR must be native-dawn's dist/<platform>-<arch>)")
+        endif()
+    endforeach()
     # A target of its own, run on every build: as a POST_BUILD step it only ran
     # when the executable relinked, so edited JS was silently left stale.
     add_custom_target(wasmcart-wgpu ALL
@@ -241,15 +251,10 @@ if(WASMCART_WGPU_JS_DIR AND NATIVE_DAWN_DIR)
             "${CMAKE_CURRENT_SOURCE_DIR}/src/wgpu_bridge.cjs"
             ${WGPU_DAWN_FILES}
             "${WGPU_OUT}/"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${WASMCART_WGPU_JS_DIR}/host.js"
-            "${WASMCART_WGPU_JS_DIR}/release.js"
-            "${WASMCART_WGPU_JS_DIR}/fast-imports.js"
-            "${WASMCART_WGPU_JS_DIR}/glue-loader.js"
-            "${WASMCART_WGPU_JS_DIR}/emdawnwebgpu-glue.mjs"
-            "${WASMCART_WGPU_JS_DIR}/emdawnwebgpu-glue-manifest.js"
-            "${WGPU_OUT}/src/wgpu/"
-        ${WGPU_SHARED_JS}
+        # every script in wasmcart's src/wgpu, and a failed build when one of
+        # them imports a file that is not there (scripts/wgpu-js.cmake)
+        COMMAND ${CMAKE_COMMAND} "-DSRC=${WASMCART_WGPU_JS_DIR}" "-DOUT=${WGPU_OUT}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/wgpu-js.cmake"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/wgpu-package.json" "${WGPU_OUT}/package.json"
         COMMENT "WebGPU support -> wgpu/")
     add_dependencies(wasmcart-wgpu wasmcart-run)
@@ -293,4 +298,9 @@ message(STATUS "  libnode: ${LIBNODE_DIR}")
 message(STATUS "  SDL2:    ${SDL2_STATIC}")
 message(STATUS "  EGL:     ${EGL_LIB}")
 message(STATUS "  GLESv2:  ${GLESV2_LIB}")
+if(WASMCART_WGPU_JS_DIR AND NATIVE_DAWN_DIR)
+    message(STATUS "  WebGPU:  yes (${WASMCART_WGPU_JS_DIR}, ${NATIVE_DAWN_DIR})")
+else()
+    message(STATUS "  WebGPU:  NO (WASMCART_WGPU_JS_DIR and NATIVE_DAWN_DIR are not set): WebGPU carts are refused, dual carts run on GL")
+endif()
 message(STATUS "")

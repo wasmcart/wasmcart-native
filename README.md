@@ -232,7 +232,7 @@ wasmcart-run (75MB, statically linked)
 ├── EGL + GLES3              — GL context for GPU carts
 │
 ├── cart_host.cpp             — wasmcart ABI: load .wasc, manage V8, run frames
-├── gl_imports.cpp            — ~209 GL functions registered as V8 callbacks
+├── gl_imports.cpp            — ~240 GL functions registered as V8 callbacks
 ├── asset_loader.c            — .wasc ZIP reading (miniz) + manifest parsing (cJSON)
 ├── egl_context.c             — EGL pbuffer + window surface management
 └── main.c                    — SDL2 event loop, input, display, audio queue
