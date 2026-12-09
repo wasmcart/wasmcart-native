@@ -814,6 +814,15 @@ int main(int argc, char* argv[]) {
         uint32_t redir_w = pref_width ? pref_width : cart_w;
         uint32_t redir_h = pref_height ? pref_height : cart_h;
         wc_gl_setup_redirect(redir_w, redir_h);
+        // Setting the redirect up leaves the context's own framebuffer bound
+        // (headless: the placeholder pbuffer). A GL cart that never binds
+        // framebuffer 0 itself then drew its first frame there, and the frame
+        // presented, or read by --shot 0, was empty; every later frame was
+        // right because the present leaves the redirect bound.
+        if (is_gl) {
+            extern void wc_gl_rebind_redirect(void);
+            wc_gl_rebind_redirect();
+        }
     }
 
     // For 2D carts: create a GL texture to blit the framebuffer
