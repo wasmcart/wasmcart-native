@@ -29,6 +29,12 @@ case "$NATIVE_DAWN_VERSION-$TARGET" in
   0.1.6-darwin-arm64)  SHA=0ba6621a152041e32ebb75497376520e7e2bc9a3a91e0a9d675d40f93b2aeab4 ;;
   0.1.6-win32-x64)     SHA=c075ce274f4aa04f9c584eafaeecfd57a62fa5b7399e72496813fdbbb6de4800 ;;
   0.1.6-android-arm64) SHA=71f67b5da327a88a3456df0a089d033fb642b89e27f15da9c5b98a320c8592d8 ;;
+  0.1.7-linux-x64)     SHA=43b67391aa26d50be316cffb763f42ad6e4e30f3684fa72a251854ced6e65652 ;;
+  0.1.7-linux-arm64)   SHA=4a6decc26127888467fa37ebcff0913451235a541375f3f157576b723ae5ac0f ;;
+  0.1.7-darwin-x64)    SHA=acd28955cce0e0774b0b3a3f2985bbd81305d1395a1d062a040b74b0e26c65e7 ;;
+  0.1.7-darwin-arm64)  SHA=9f1c12646bc3ea4dcba2419ed41c7688bad1d1f30b06c9c0ea6dfa07937e7eb6 ;;
+  0.1.7-win32-x64)     SHA=486f9245e9de9e79502bc6a5b28ae9f6fb2d351337ff6cd25d65d25767d78e09 ;;
+  0.1.7-android-arm64) SHA=53ebb6a7ad0ba2d44428660ba10374c2dd9928b4fabc9ee71e66bd7ec2b5a899 ;;
   *) echo "fetch-wgpu-deps: no pinned sha256 for native-dawn $NATIVE_DAWN_VERSION $TARGET" >&2; exit 1 ;;
 esac
 case "$TARGET" in

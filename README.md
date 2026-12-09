@@ -22,6 +22,10 @@ Options:
                   to wait on, a 60 Hz timer does)
   --max-memory GB Stop the player (exit 3) once its resident memory passes GB
                   (default 10; 0 = no limit)
+  --quality N     Ask the cart to start at graphics quality N (wc_host_info_t's
+                  preferred_quality): 1 Very Low, 2 Low, 3 Medium, 4 High,
+                  5 Ultra; 0 (the default) leaves it to the cart. A hint a cart
+                  may honour; only a cart with WC_FLAG_HOST_QUALITY gets it
   --msaa N        Multisampled window surface (N samples) for GL carts, a browser's antialias: true
   --no-direct     Always present GL carts through the redirect FBO (by default a cart
                   draws straight onto the window when it is exactly the cart's size)
@@ -141,8 +145,8 @@ JavaScript, inside this player's embedded Node, with Dawn from
 [native-dawn](https://github.com/monteslu/native-dawn). Point CMake at both:
 
 ```bash
-cmake .. -DWASMCART_WGPU_JS_DIR=<wasmcart 0.45.0 or later>/src/wgpu \
-         -DNATIVE_DAWN_DIR=<native-dawn 0.1.6 or later>/dist/linux-x64
+cmake .. -DWASMCART_WGPU_JS_DIR=<wasmcart 0.46.1 or later>/src/wgpu \
+         -DNATIVE_DAWN_DIR=<native-dawn 0.1.7 or later>/dist/linux-x64
 ```
 
 `scripts/fetch-wgpu-deps.sh <target> <dir>` fetches both the way the release
@@ -433,6 +437,9 @@ sh test/actions_test.sh build/wasmcart-run   # input actions: declarations, keyb
 ./seed_test ../wasmcart/test/fixtures/detrng.wasc  # entropy differs, pinned reproduces
 ./host_threads_test ../wasmcart/test/fixtures/hostthreads.wasc ../wasmcart/test/fixtures/hostthreads_legacy.wasc
                               # hardware_threads written only for a cart with WC_FLAG_HOST_THREADS
+./host_quality_test ../wasmcart/test/fixtures/hostquality.wasc ../wasmcart/test/fixtures/hostquality_legacy.wasc
+                              # preferred_quality written only for a cart with WC_FLAG_HOST_QUALITY
+sh test/quality_test.sh       # --quality N reaches the cart; the control: a cart without the flag keeps offset 24
 sh test/wgpu_test.sh          # WebGPU carts (needs a build with WebGPU support)
 sh test/prefetch_test.sh      # asset prefetch: READY across frames, reads served from
                               # the copy, cancel; the control is an older host (no flag)

@@ -50,7 +50,10 @@
 // written only for a cart that sets WC_FLAG_HOST_THREADS: an older cart's
 // struct ends at 20 bytes, and the word after it is the cart's own
 #define WC_HOST_INFO_HARDWARE_THREADS  20
-#define WC_HOST_INFO_SIZE              20  // 24 with WC_FLAG_HOST_THREADS
+// written only for a cart that sets WC_FLAG_HOST_QUALITY (a 28-byte struct);
+// a cart without it may keep its own memory at 24
+#define WC_HOST_INFO_PREFERRED_QUALITY 24
+#define WC_HOST_INFO_SIZE              20  // 24 with WC_FLAG_HOST_THREADS, 28 with WC_FLAG_HOST_QUALITY
 
 // wc_host_info_t.flags bits this host writes
 #define WC_HOST_FLAG_GPU_WGPU        0x02  // the host selected WebGPU for the cart

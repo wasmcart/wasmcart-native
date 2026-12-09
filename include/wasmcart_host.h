@@ -67,6 +67,19 @@ extern "C" {
 // The cart's wc_host_info_t has hardware_threads (SPEC "wc_host_info_t"): the
 // host writes the machine's hardware thread count at offset 20
 #define WC_FLAG_HOST_THREADS (1 << 7)
+// The cart's wc_host_info_t has preferred_quality (SPEC "wc_host_info_t"):
+// the host writes wc_host_options_t.preferred_quality at offset 24
+#define WC_FLAG_HOST_QUALITY (1 << 8)
+
+// wc_host_options_t.preferred_quality: the graphics quality preset the host
+// would like the cart to start at (a hint; the player's own choice in the
+// cart wins, and a deterministic run ignores it)
+#define WC_QUALITY_NONE     0  // no preference: the cart picks its own default
+#define WC_QUALITY_VERY_LOW 1
+#define WC_QUALITY_LOW      2
+#define WC_QUALITY_MEDIUM   3
+#define WC_QUALITY_HIGH     4
+#define WC_QUALITY_ULTRA    5
 
 // ─── Structs ───────────────────────────────────────────────────────────────
 
@@ -234,6 +247,11 @@ typedef struct {
     // ($XDG_CACHE_HOME/wasmcart/code, ~/Library/Caches/wasmcart/code,
     // %LOCALAPPDATA%\wasmcart\cache\code), "" = none.
     const char* code_cache_dir;
+    // The graphics quality preset to ask the cart to start at:
+    // WC_QUALITY_NONE (0, the cart picks) to WC_QUALITY_ULTRA (5). Written to
+    // wc_host_info_t.preferred_quality only for a cart that sets
+    // WC_FLAG_HOST_QUALITY. A value above 5 fails the load.
+    uint32_t preferred_quality;
 } wc_host_options_t;
 
 // ─── Host API ──────────────────────────────────────────────────────────────

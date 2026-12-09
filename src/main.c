@@ -122,6 +122,8 @@ static void print_usage(const char* argv0) {
     fprintf(stderr, "  --fullscreen    Start in fullscreen mode\n");
     fprintf(stderr, "  --fps           Show FPS counter\n");
     fprintf(stderr, "  --uncapped      Disable vsync and frame cap\n");
+    fprintf(stderr, "  --quality N     Ask the cart to start at graphics quality N: 1 Very Low, 2 Low,\n");
+    fprintf(stderr, "                  3 Medium, 4 High, 5 Ultra (default 0: the cart's own choice)\n");
     fprintf(stderr, "  --console       Windows: open a console for the log when not started from one\n");
     fprintf(stderr, "  --max-memory GB Stop the player (exit 3) once its resident memory passes GB\n");
     fprintf(stderr, "                  (default 10; 0 = no limit)\n");
@@ -635,6 +637,7 @@ int main(int argc, char* argv[]) {
     double fixed_step = 0.0; /* --fixed-step MS: time_ms = frame * MS (tests) */
     uint32_t pref_width = 0;
     uint32_t pref_height = 0;
+    uint32_t quality = 0;   /* --quality N: wc_host_info_t.preferred_quality */
     enum { MAX_DUMPS = 16 };  /* --debug-dump N FILE, repeatable (a test reads the state at several frames) */
     long dump_frame[MAX_DUMPS];
     const char* dump_path[MAX_DUMPS];
@@ -672,6 +675,15 @@ int main(int argc, char* argv[]) {
                 return 1;
             }
             max_memory_bytes = (uint64_t)(gb * 1073741824.0);
+        }
+        else if (strcmp(argv[i], "--quality") == 0 && i + 1 < argc) {
+            char* end = NULL;
+            long q = strtol(argv[++i], &end, 10);
+            if (end == argv[i] || *end || q < 0 || q > 5) {
+                fprintf(stderr, "wasmcart: --quality needs 0 to 5 (0 none, 1 Very Low, 2 Low, 3 Medium, 4 High, 5 Ultra)\n");
+                return 1;
+            }
+            quality = (uint32_t)q;
         }
         else if (strcmp(argv[i], "--msaa") == 0 && i + 1 < argc)
             egl_set_samples(atoi(argv[++i]));
@@ -744,6 +756,7 @@ int main(int argc, char* argv[]) {
         .audio_sample_rate = 48000,
         .save_data = sav_data,
         .save_data_size = sav_size,
+        .preferred_quality = quality,
     };
 
     int rc = wc_host_load_file(host, cart_path, &opts);

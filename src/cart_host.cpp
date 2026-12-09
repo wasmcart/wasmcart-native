@@ -395,6 +395,10 @@ static void write_host_info(wc_host_t* host, const wc_host_options_t* opts) {
     // Only a cart declaring the 24-byte struct gets it.
     if (host->info.flags & WC_FLAG_HOST_THREADS)
         wc_write_u32(mem, ptr + WC_HOST_INFO_HARDWARE_THREADS, std::thread::hardware_concurrency());
+    // The quality preset the host would like the cart to start at (0: none).
+    // Only a cart declaring the 28-byte struct gets it.
+    if (host->info.flags & WC_FLAG_HOST_QUALITY)
+        wc_write_u32(mem, ptr + WC_HOST_INFO_PREFERRED_QUALITY, opts ? opts->preferred_quality : WC_QUALITY_NONE);
 }
 
 // ─── Build WASM import object ──────────────────────────────────────────
@@ -1755,6 +1759,12 @@ extern "C" int wc_host_load_file(wc_host_t* host, const char* wasc_path, const w
 
     _current_host = host;
     auto state = (v8_host_state*)host->v8_state;
+
+    if (opts && opts->preferred_quality > WC_QUALITY_ULTRA) {
+        wc_log("wasmcart: preferred_quality %u is not a quality preset (0 for none, 1 Very Low to 5 Ultra)\n",
+               opts->preferred_quality);
+        return -1;
+    }
 
     // 1. Open archive and read wasm bytes
     int rc = wc_archive_open(host, wasc_path);
