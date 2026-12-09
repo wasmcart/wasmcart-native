@@ -555,11 +555,23 @@ GL_REG(glBufferSubData, 4, 0, {
     GLintptr offset = A_U32(1);
     GLsizeiptr size = A_U32(2);
     const void* data = wptr(A_U32(3));
-    // Buffer orphaning: if updating from offset 0, orphan first to avoid
-    // GPU sync stalls on mobile (Mali, Adreno). Driver allocates a new
-    // buffer instead of waiting for the GPU to finish with the old one.
-    if (offset == 0) {
-        glBufferData(target, size, NULL, GL_STREAM_DRAW);
+    // Buffer orphaning: a write that replaces the WHOLE buffer orphans it
+    // first, to avoid GPU sync stalls on mobile (Mali, Adreno): the driver
+    // allocates a new buffer instead of waiting for the GPU to finish with
+    // the old one. Only the whole buffer: this used to run for every write
+    // at offset 0, and glBufferData with the write's size made the buffer
+    // that small. An engine that keeps many uniform blocks in one buffer
+    // (cartwheel: one UBO, a block per draw) wrote the first block, lost the
+    // rest of the buffer, and every later write was GL_INVALID_VALUE: its 3D
+    // scene drew from blocks that were never written.
+    if (offset == 0 && size > 0) {
+        GLint full = 0;
+        glGetBufferParameteriv(target, GL_BUFFER_SIZE, &full);
+        if ((GLsizeiptr)full == size) {
+            GLint usage = GL_STREAM_DRAW;
+            glGetBufferParameteriv(target, GL_BUFFER_USAGE, &usage);
+            glBufferData(target, size, NULL, (GLenum)usage);
+        }
     }
     glBufferSubData(target, offset, size, data);
 })

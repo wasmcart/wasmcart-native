@@ -421,6 +421,9 @@ sh test/wgpu_test.sh          # WebGPU carts (needs a build with WebGPU support)
 sh test/prefetch_test.sh      # asset prefetch: READY across frames, reads served from
                               # the copy, cancel; the control is an older host (no flag)
 sh test/alloc_test.sh         # GL strings/mappings in the cart's wc_alloc blocks
+sh test/gl_parity_test.sh     # GL calls the JavaScript host serves beyond wasmcart.h:
+                              # occlusion queries, framebuffer and other glGet*/glIs*
+sh test/gl_compressed_test.sh # glCompressedTexImage3D, glGetStringi
 ./alloc_payload_test test/alloc   # text and peer payloads through wc_alloc
 WASMCART_WGPU_DIR=$PWD/build/wgpu ./wgpu_alloc_test test/wgpu/wgpucart.wasc
                               # WebGPU adapter info + mapped ranges through wc_alloc
