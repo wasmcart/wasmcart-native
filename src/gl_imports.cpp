@@ -1501,9 +1501,14 @@ extern "C" int wc_gl_is_direct(void) { return _direct; }
  * the redirect FBO. For tests (--shot). Leaves the cart's binding in place. */
 extern "C" int wc_gl_read_frame(uint8_t* out, uint32_t w, uint32_t h) {
     if (!_redirect_fbo && !_direct) return 0;
+    // glReadPixels writes into a bound pixel pack buffer, not into out
+    GLint pack = 0;
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
+    if (pack) glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, _direct ? _direct_target : _redirect_fbo);
     glReadPixels(0, 0, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_UNSIGNED_BYTE, out);
     glBindFramebuffer(GL_FRAMEBUFFER, _direct ? _direct_target : _redirect_fbo);
+    if (pack) glBindBuffer(GL_PIXEL_PACK_BUFFER, (GLuint)pack);
     return 1;
 }
 
@@ -1543,6 +1548,50 @@ static void _load_gl_procs_once(void) {
 extern "C" void wc_gl_setup_redirect(uint32_t width, uint32_t height) {
     _load_gl_procs_once();
     _ensure_redirect_fbo(width, height);
+}
+
+// The cart changed its size while it runs (SPEC.md "Resolution changes", GPU
+// carts): give its "framebuffer 0" storage of the new size, between two
+// frames. Unlike wc_gl_setup_redirect this is invisible to the cart: the
+// framebuffer, renderbuffer, texture and pixel unpack buffer bindings and the
+// viewport are as it left them, so an engine that caches its GL state (and
+// skips the calls it thinks redundant) keeps drawing where it means to. The
+// names are kept (see _ensure_redirect_fbo); the old picture goes with the old
+// storage. Nothing to do for a frontend's own framebuffer
+// (wc_gl_set_redirect_fbo), which the frontend sizes.
+extern "C" void wc_gl_resize_redirect(uint32_t width, uint32_t height) {
+    if (!_redirect_fbo || !_redirect_tex || !width || !height) return;
+    if (_redirect_w == width && _redirect_h == height) return;
+    GLint draw_fb = 0, read_fb = 0, rb = 0, unpack = 0, vp[4];
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw_fb);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fb);
+    glGetIntegerv(GL_RENDERBUFFER_BINDING, &rb);
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
+    glGetIntegerv(GL_VIEWPORT, vp);
+    // glTexImage2D with no data reads from a bound unpack buffer
+    if (unpack) glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    _ensure_redirect_fbo(width, height);
+    if (unpack) glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint)unpack);
+    glBindRenderbuffer(GL_RENDERBUFFER, (GLuint)rb);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw_fb);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read_fb);
+    glViewport(vp[0], vp[1], vp[2], vp[3]);
+}
+
+/* Read what was presented: the default framebuffer after wc_gl_blit_to_screen
+ * (or, in direct mode, the cart's own drawing there), w x h RGBA bottom-up.
+ * For tests (WASMCART_SHOT_PRESENTED). Leaves the cart's bindings in place. */
+extern "C" int wc_gl_read_presented(uint8_t* out, uint32_t w, uint32_t h) {
+    if (!_redirect_fbo) return 0;
+    GLint read_fb = 0, pack = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fb);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
+    if (pack) glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glReadPixels(0, 0, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_UNSIGNED_BYTE, out);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read_fb);
+    if (pack) glBindBuffer(GL_PIXEL_PACK_BUFFER, (GLuint)pack);
+    return 1;
 }
 
 extern "C" void wc_gl_blit_to_screen(uint32_t cart_w, uint32_t cart_h, uint32_t win_w, uint32_t win_h) {

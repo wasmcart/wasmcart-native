@@ -37,6 +37,10 @@ typedef struct {
     uint32_t events_cap;
 } wc_peer_t;
 
+// The largest frame a GPU cart may ask for at runtime, per side (SPEC.md,
+// "Resolution changes"): the limit wasmcart's JavaScript hosts use.
+#define WC_MAX_GPU_FRAME_SIDE 8192
+
 struct wc_host {
     // V8 state (opaque, managed by cart_host.cpp)
     void* v8_state;
@@ -71,10 +75,10 @@ struct wc_host {
     bool cart_imports_gl;
     bool cart_imports_wgpu;
     bool uses_wgpu;
-    // Where the cart's wc_info_t lives, so a WebGPU cart's size change
-    // (SPEC.md, "Resolution changes", GPU carts) is re-read after wc_render.
+    // Where the cart's wc_info_t lives, so a size change (SPEC.md,
+    // "Resolution changes") is re-read after every wc_render.
     uint32_t info_ptr;
-    bool size_warned;
+    bool size_warned;   // a size the cart asked for was refused (said once)
     // The host's WebGPU device was lost while the cart ran: wc_render is no
     // longer called (wasmcart docs/webgpu.md, "Errors and device loss").
     bool gpu_lost;

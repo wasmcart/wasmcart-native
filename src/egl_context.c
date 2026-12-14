@@ -203,6 +203,20 @@ int egl_create_window_surface(void* native_window) {
     return 0;
 }
 
+bool egl_resize_pbuffer(uint32_t width, uint32_t height) {
+    if (!initialized || window_surface || !width || !height) return false;
+    EGLint attribs[] = { EGL_WIDTH, (EGLint)width, EGL_HEIGHT, (EGLint)height, EGL_NONE };
+    EGLSurface s = eglCreatePbufferSurface(egl_display, egl_config, attribs);
+    if (s == EGL_NO_SURFACE) return false;
+    if (!eglMakeCurrent(egl_display, s, s, egl_context)) {
+        eglDestroySurface(egl_display, s);
+        return false;
+    }
+    if (egl_surface != EGL_NO_SURFACE) eglDestroySurface(egl_display, egl_surface);
+    egl_surface = s;
+    return true;
+}
+
 bool egl_get_drawable_size(int* w, int* h) {
     if (!initialized || !window_surface) return false;
     EGLint sw = 0, sh = 0;

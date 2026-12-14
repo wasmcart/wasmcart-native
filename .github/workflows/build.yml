@@ -99,8 +99,12 @@ jobs:
           sh test/beside_cart_test.sh build/wasmcart-run
           sh test/quality_test.sh build/wasmcart-run
           sh test/wgpu_js_test.sh build
+          sh test/gpu_resize_test.sh build/wasmcart-run
       - name: WebGPU window test
         run: xvfb-run -a -s "-screen 0 640x480x24" sh test/wgpu_window_test.sh build/wasmcart-run
+      # a GL cart that changes size in a window its first size: direct present, the redirect, direct again
+      - name: Resize window test
+        run: xvfb-run -a -s "-screen 0 640x480x24" sh test/gpu_resize_test.sh build/wasmcart-run window
       # four virtual controllers (uinput) through SDL into the cart's pads
       - name: Pads test
         run: |
@@ -203,8 +207,12 @@ jobs:
           sh test/beside_cart_test.sh build/wasmcart-run
           sh test/quality_test.sh build/wasmcart-run
           sh test/wgpu_js_test.sh build
+          sh test/gpu_resize_test.sh build/wasmcart-run
       - name: WebGPU window test
         run: xvfb-run -a -s "-screen 0 640x480x24" sh test/wgpu_window_test.sh build/wasmcart-run
+      # a GL cart that changes size in a window its first size: direct present, the redirect, direct again
+      - name: Resize window test
+        run: xvfb-run -a -s "-screen 0 640x480x24" sh test/gpu_resize_test.sh build/wasmcart-run window
       # four virtual controllers (uinput) through SDL into the cart's pads
       - name: Pads test
         run: |

@@ -2315,7 +2315,7 @@ extern "C" int wc_host_load_file(wc_host_t* host, const char* wasc_path, const w
     wc_log( "wasmcart: loaded %s (%ux%u, %s, ABI v%u)\n",
         host->manifest.name,
         host->info.width, host->info.height,
-        host->uses_gl ? "GL" : "2D",
+        host->uses_wgpu ? "WebGPU" : host->uses_gl ? "GL" : "2D",
         host->info.version);
 
     return 0;
@@ -2391,7 +2391,7 @@ extern "C" int wc_host_finish_init(wc_host_t* host) {
 
     wc_log( "wasmcart: deferred init complete (%ux%u, %s)\n",
         host->info.width, host->info.height,
-        host->uses_gl ? "GL" : "2D");
+        host->uses_wgpu ? "WebGPU" : host->uses_gl ? "GL" : "2D");
 
     return 0;
 }
@@ -3016,20 +3016,37 @@ extern "C" void wc_host_run_frame(wc_host_t* host) {
         }
     }
 
-    // A WebGPU cart changes size by reconfiguring its surface and writing the
-    // new size into wc_info_t (SPEC.md, "Resolution changes", GPU carts): adopt
-    // it, so presenting and --shot read the frame at the size it now has.
-    if (host->uses_wgpu && host->memory && host->info_ptr
+    // The cart may have written a new size into wc_info_t (SPEC.md,
+    // "Resolution changes"): the host re-reads both after every wc_render.
+    // The numbers come from cart memory, so they are checked before they are
+    // adopted, and a refused size keeps the previous one (warned once).
+    //   GPU carts (GL or WebGPU): the frame is the GL default framebuffer
+    //     (the frontend resizes its redirect) or the WebGPU surface (the cart
+    //     reconfigured it), not fb_ptr; a side over WC_MAX_GPU_FRAME_SIDE is
+    //     refused.
+    //   Framebuffer carts: fb_ptr + width * height * 4 must fit in the
+    //     cart's memory, computed in 64 bits (65536x65536x4 wraps to 0 in 32).
+    if (host->memory && host->info_ptr
         && (uint64_t)host->info_ptr + WC_INFO_HEIGHT + 4 <= host->memory_size) {
         uint32_t w = wc_read_u32(host->memory, host->info_ptr + WC_INFO_WIDTH);
         uint32_t h = wc_read_u32(host->memory, host->info_ptr + WC_INFO_HEIGHT);
         if (w != host->info.width || h != host->info.height) {
-            if (w >= 1 && h >= 1 && w <= 16384 && h <= 16384) {
+            bool gpu = host->uses_gl || host->uses_wgpu;
+            bool ok = w >= 1 && h >= 1;
+            if (ok && gpu) ok = w <= WC_MAX_GPU_FRAME_SIDE && h <= WC_MAX_GPU_FRAME_SIDE;
+            else if (ok) ok = host->info.fb_ptr
+                && (uint64_t)host->info.fb_ptr + (uint64_t)w * h * 4 <= host->memory_size;
+            if (ok) {
                 host->info.width = w;
                 host->info.height = h;
             } else if (!host->size_warned) {
                 host->size_warned = true;
-                wc_log("wasmcart: ignoring the cart's new size %ux%u (keeping %ux%u)\n", w, h, host->info.width, host->info.height);
+                if (gpu)
+                    wc_log("wasmcart: the cart asked for a %ux%u frame, outside this host's 1 to %u per side: keeping %ux%u\n",
+                           w, h, (unsigned)WC_MAX_GPU_FRAME_SIDE, host->info.width, host->info.height);
+                else
+                    wc_log("wasmcart: the cart asked for a %ux%u frame, which its memory does not hold at fb_ptr: keeping %ux%u "
+                           "(a cart grows its framebuffer before its size)\n", w, h, host->info.width, host->info.height);
             }
         }
     }

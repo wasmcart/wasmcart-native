@@ -33,8 +33,8 @@ Options:
                   (time_ms = frame * MS) instead of wall time (tests). The run
                   neither loads nor writes the cart's .sav, so earlier progress
                   can't change what a test plays
-  --shot N FILE   Save frame N of a GL or WebGPU cart as a PPM (tests); with
-                  --fixed-step the capture is reproducible
+  --shot N FILE   Save frame N as a PPM, at the size the cart drew it (tests);
+                  with --fixed-step the capture is reproducible
   --debug-dump N FILE  After frame N, write the cart's debug fields as JSON
                   (tests; repeatable)
   --debug-cmd N TEXT   Before frame N, post TEXT to the cart's debug mailbox;
@@ -52,6 +52,13 @@ Environment:
                          an error is logged with its arguments (the first 100).
                          For finding a call: the cart's own glGetError then
                          finds nothing
+  WASMCART_SHOT_PRESENTED=1  --shot of a GL cart saves what was presented (the
+                         window's pixels, letterbox included) instead of the
+                         cart's frame (tests; headless, a stand-in surface of
+                         the window's size)
+  WASMCART_KEEP_FIRST_SIZE=1 Keep the frame size a cart had after its first
+                         frame, as players did before they followed a size
+                         change at runtime (the control of a test)
   WASMCART_NO_PREFETCH=1 Act as a host built before asset prefetch: the
                          wc_asset_prefetch imports are stubbed and the flag
                          is not written (the tests' control)
@@ -361,6 +368,14 @@ otherwise run a worker short, and could wait on it forever.
 
 The host passes preferred resolution to the cart via `--res`. The cart decides its actual rendering resolution. The host scales the output to fit the window, preserving aspect ratio with letterboxing. Without `--res`, the window matches the cart's native resolution.
 
+A cart may change its resolution while it runs (wasmcart SPEC.md, "Resolution changes") by writing a new `width` and `height` into its `wc_info_t`. The host re-reads both after every `wc_render` (`wc_host_get_cart_info` reports the size it adopted) and the player follows:
+
+- **GL**: the cart's framebuffer 0 (the redirect FBO) takes the new size between two frames, so the next frame finds a framebuffer that holds the whole of it. The frame that announced the change is shown as it was drawn. The redirect keeps its GL names and every binding the cart made (`wc_gl_resize_redirect`). The window keeps its size: the frame is letterboxed into it at its new aspect. Direct present follows too: a cart that no longer matches the window goes to the redirect, and one that matches it again draws straight onto it.
+- **WebGPU**: the cart reconfigures its own surface (`wgpuSurfaceConfigure`); the present and `--shot` read that surface's size.
+- **Framebuffer carts**: the new size is adopted with the frame that asks for it when `fb_ptr + width * height * 4` fits in the cart's memory.
+
+The numbers come from cart memory, so a size the host cannot back is refused, said once in the log, and the previous size is kept: more than 8192 on a side for a GPU cart, more than its memory holds for a framebuffer cart. `--shot` saves a frame at the size the cart drew it. `test/gpu_resize_test.sh` covers a grow, a change of aspect and a shrink.
+
 ## Networking
 
 Carts reach the network through the `wc_peer_*` family, gated two ways: the cart
@@ -447,6 +462,9 @@ sh test/alloc_test.sh         # GL strings/mappings in the cart's wc_alloc block
 sh test/gl_parity_test.sh     # GL calls the JavaScript host serves beyond wasmcart.h:
                               # occlusion queries, framebuffer and other glGet*/glIs*
 sh test/gl_compressed_test.sh # glCompressedTexImage3D, glGetStringi
+sh test/gpu_resize_test.sh    # a cart that changes its resolution while it runs: the frame,
+                              # the redirect and the letterbox follow; the control keeps the first size
+xvfb-run -a sh test/gpu_resize_test.sh build/wasmcart-run window   # the same in a real window: direct present
 ./alloc_payload_test test/alloc   # text and peer payloads through wc_alloc
 WASMCART_WGPU_DIR=$PWD/build/wgpu ./wgpu_alloc_test test/wgpu/wgpucart.wasc
                               # WebGPU adapter info + mapped ranges through wc_alloc

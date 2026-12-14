@@ -129,7 +129,7 @@ static void print_usage(const char* argv0) {
     fprintf(stderr, "                  (default 10; 0 = no limit)\n");
     fprintf(stderr, "  --fixed-step MS Host clock advances exactly MS per frame (deterministic tests;\n");
     fprintf(stderr, "                  the run starts with no save and writes none)\n");
-    fprintf(stderr, "  --shot N FILE   Save frame N of a GL or WebGPU cart as a PPM (tests)\n");
+    fprintf(stderr, "  --shot N FILE   Save frame N as a PPM, at the size the cart drew it (tests)\n");
     fprintf(stderr, "  --debug-dump N FILE  After frame N, write the cart's debug state as JSON (tests; repeatable)\n");
     fprintf(stderr, "  --debug-file FILE    Follow FILE (from its start) while the cart runs: each line in it is a request,\n");
     fprintf(stderr, "                       taken in order: 'cmd TEXT' (as --debug-cmd, now; the next line waits for\n");
@@ -610,6 +610,16 @@ static void persist_sav(wc_host_t* host, const char* sav_path) {
     fclose(f);
 }
 
+// A frame read bottom-up (GL) as a top-down PPM.
+static bool save_ppm_bottom_up(const char* path, const uint8_t* px, uint32_t w, uint32_t h) {
+    FILE* f = fopen(path, "wb");
+    if (!f) return false;
+    fprintf(f, "P6\n%u %u\n255\n", w, h);
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++) fwrite(px + ((size_t)(h - 1 - y) * w + x) * 4, 1, 3, f);
+    return fclose(f) == 0;
+}
+
 int main(int argc, char* argv[]) {
 #ifdef _WIN32
     windows_console(argc, argv);
@@ -638,6 +648,16 @@ int main(int argc, char* argv[]) {
     uint32_t pref_width = 0;
     uint32_t pref_height = 0;
     uint32_t quality = 0;   /* --quality N: wc_host_info_t.preferred_quality */
+    /* Tests. WASMCART_KEEP_FIRST_SIZE=1: a GL or framebuffer cart keeps the
+     * frame size it had after its first frame, as players did before they
+     * followed a size change at runtime (the control of
+     * test/gpu_resize_test.sh).
+     * WASMCART_SHOT_PRESENTED=1: --shot of a GL cart saves what was presented
+     * (the window's pixels, letterbox included) instead of the cart's frame. */
+    const char* env_keep = getenv("WASMCART_KEEP_FIRST_SIZE");
+    const char* env_presented = getenv("WASMCART_SHOT_PRESENTED");
+    bool keep_first_size = env_keep && env_keep[0] && strcmp(env_keep, "0") != 0;
+    bool shot_presented = env_presented && env_presented[0] && strcmp(env_presented, "0") != 0;
     enum { MAX_DUMPS = 16 };  /* --debug-dump N FILE, repeatable (a test reads the state at several frames) */
     long dump_frame[MAX_DUMPS];
     const char* dump_path[MAX_DUMPS];
@@ -867,6 +887,7 @@ int main(int argc, char* argv[]) {
 
     SDL_Renderer* renderer = NULL;
     SDL_Texture* fb_tex = NULL;
+    uint32_t fb_tex_w = cart_w, fb_tex_h = cart_h;  /* the size fb_tex was made at */
     /* Frames are paced by the display when presents wait for vsync (a FIFO
      * WebGPU surface, a GL swap interval of 1, a vsynced SDL renderer): the
      * loop runs at the display's rate (60, 120, 144 Hz). Otherwise (no
@@ -971,8 +992,8 @@ int main(int argc, char* argv[]) {
             // Set up FBO redirect for GL carts
             {
                 extern void wc_gl_setup_redirect(uint32_t width, uint32_t height);
-                uint32_t redir_w = pref_width ? pref_width : cart_w;
-                uint32_t redir_h = pref_height ? pref_height : cart_h;
+                uint32_t redir_w = pref_width > cart_w ? pref_width : cart_w;
+                uint32_t redir_h = pref_height > cart_h ? pref_height : cart_h;
                 wc_gl_setup_redirect(redir_w, redir_h);
             }
             int actual_w, actual_h;
@@ -983,15 +1004,26 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    // Set up FBO redirect at the preferred (actual rendering) resolution.
+    // Set up the FBO redirect: the cart's "framebuffer 0". It holds the
+    // larger of the preferred size and the cart's own, per side, and follows
+    // the cart when it changes size (after the present, below); the cart's
+    // frame is the bottom-left cart_w x cart_h of it.
     // Only with a live EGL context: the redirect is GL calls, and without one
     // (eglInitialize failed, or a 2D cart that just ran egl_destroy) the GL
     // procs may never have been resolved, so this jumped through NULL.
     if (egl_is_initialized()) {
         extern void wc_gl_setup_redirect(uint32_t width, uint32_t height);
-        uint32_t redir_w = pref_width ? pref_width : cart_w;
-        uint32_t redir_h = pref_height ? pref_height : cart_h;
+        uint32_t redir_w = pref_width > cart_w ? pref_width : cart_w;
+        uint32_t redir_h = pref_height > cart_h ? pref_height : cart_h;
         wc_gl_setup_redirect(redir_w, redir_h);
+        // Headless there is no window surface to present into. A test that
+        // reads what was presented gets a stand-in of the window's size.
+        if (is_gl && shot_presented && !egl_has_window_surface()) {
+            int pw, ph;
+            SDL_GetWindowSize(window, &pw, &ph);
+            if (!egl_resize_pbuffer((uint32_t)pw, (uint32_t)ph))
+                fprintf(stderr, "wasmcart: WASMCART_SHOT_PRESENTED: no %dx%d surface to present into\n", pw, ph);
+        }
         // Setting the redirect up leaves the context's own framebuffer bound
         // (headless: the placeholder pbuffer). A GL cart that never binds
         // framebuffer 0 itself then drew its first frame there, and the frame
@@ -1194,8 +1226,11 @@ int main(int argc, char* argv[]) {
             int sw, sh;
             if (!egl_get_drawable_size(&sw, &sh))
                 SDL_GetWindowSize(window, &sw, &sh);
-            uint32_t rw = pref_width ? pref_width : cart_w;
-            uint32_t rh = pref_height ? pref_height : cart_h;
+            /* the cart's frame: its own size, which it may have changed
+             * after the last frame (then the surface no longer matches, and
+             * the cart goes back to the redirect; or it matches now) */
+            uint32_t rw = cart_w;
+            uint32_t rh = cart_h;
             uint32_t bw = 0, bh = 0;
             wc_gl_get_blit_size(&bw, &bh);
             bool blit_ok = (!bw && !bh) || (bw == rw && bh == rh);
@@ -1247,20 +1282,14 @@ int main(int argc, char* argv[]) {
             shot_frame = (long)frame_count;
         }
 
-        // After first frame: cart may have resized (Godot reads host_info and reconfigures)
-        // Resize redirect FBO to match actual render dimensions
-        if (frame_count == 0 && egl_is_initialized()) {
+        // The first frame ran wc_init for a cart whose init was deferred: the
+        // size it settled on there (an engine reads host_info and lays itself
+        // out) is the size it drew this frame at. Later changes are taken
+        // after the present, below.
+        if (frame_count == 0 && is_gl) {
             const wc_cart_info_t* new_info = wc_host_get_cart_info(host);
-            if (new_info->width != cart_w || new_info->height != cart_h) {
-                cart_w = new_info->width;
-                cart_h = new_info->height;
-                uint32_t redir_w = pref_width > cart_w ? pref_width : cart_w;
-                uint32_t redir_h = pref_height > cart_h ? pref_height : cart_h;
-                extern void wc_gl_setup_redirect(uint32_t width, uint32_t height);
-                wc_gl_setup_redirect(redir_w, redir_h);
-                fprintf(stderr, "wasmcart: resized redirect FBO to %ux%u (cart=%ux%u)\n",
-                    redir_w, redir_h, cart_w, cart_h);
-            }
+            cart_w = new_info->width;
+            cart_h = new_info->height;
         }
 
         if (wc_host_has_trapped(host)) {
@@ -1290,19 +1319,15 @@ int main(int argc, char* argv[]) {
             break;
         }
 
-        if (shot_path && (long)frame_count == shot_frame && egl_is_initialized()) {
+        bool shot_now = shot_path && (long)frame_count == shot_frame;
+        if (shot_now && egl_is_initialized() && !shot_presented) {
             extern int wc_gl_read_frame(uint8_t* out, uint32_t w, uint32_t h);
             extern int wc_gl_is_direct(void);
-            uint32_t rw = pref_width ? pref_width : cart_w, rh = pref_height ? pref_height : cart_h;
+            // the frame as the cart drew it: its own size, whole
+            uint32_t rw = cart_w, rh = cart_h;
             uint8_t* px = (uint8_t*)malloc((size_t)rw * rh * 4);
-            FILE* f = px && wc_gl_read_frame(px, rw, rh) ? fopen(shot_path, "wb") : NULL;
-            if (f) {
-                fprintf(f, "P6\n%u %u\n255\n", rw, rh);
-                for (uint32_t y = 0; y < rh; y++)
-                    for (uint32_t x = 0; x < rw; x++) fwrite(px + ((size_t)(rh - 1 - y) * rw + x) * 4, 1, 3, f);
-                fclose(f);
-                fprintf(stderr, "wasmcart: frame %ld -> %s (%s)\n", shot_frame, shot_path, wc_gl_is_direct() ? "direct" : "redirect");
-            }
+            bool f = px && wc_gl_read_frame(px, rw, rh) && save_ppm_bottom_up(shot_path, px, rw, rh);
+            if (f) fprintf(stderr, "wasmcart: frame %ld -> %s (%ux%u, %s)\n", shot_frame, shot_path, rw, rh, wc_gl_is_direct() ? "direct" : "redirect");
             free(px);
             // A shot that cannot be written ends the run with an error rather
             // than leaving a caller waiting for a file that never comes.
@@ -1314,7 +1339,7 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        if (shot_path && (long)frame_count == shot_frame && is_wgpu) {
+        if (shot_now && is_wgpu) {
             const wc_cart_info_t* ci = wc_host_get_cart_info(host);
             // The surface the cart really renders into, not wc_get_info's size
             // (they differ for an engine that lays out its own project size).
@@ -1331,10 +1356,33 @@ int main(int argc, char* argv[]) {
                 fprintf(f, "P6\n%u %u\n255\n", rw, rh);
                 for (size_t i = 0; i < (size_t)rw * rh; i++) fwrite(px + i * 4, 1, 3, f);  // top-down already
                 fclose(f);
-                fprintf(stderr, "wasmcart: frame %ld -> %s (webgpu)\n", shot_frame, shot_path);
+                fprintf(stderr, "wasmcart: frame %ld -> %s (%ux%u, webgpu)\n", shot_frame, shot_path, rw, rh);
             }
             free(px);
             if (!f) {
+                fprintf(stderr, "wasmcart: --shot: could not save frame %ld to %s\n", shot_frame, shot_path);
+                exit_status = 1;
+                running = false;
+                break;
+            }
+        }
+
+        // A framebuffer cart's frame is in its memory, at the size the host
+        // adopted for it (a size its memory does not back is refused).
+        uint32_t fb_w = 0, fb_h = 0;
+        const uint8_t* fb_px = renderer ? wc_host_get_framebuffer(host, &fb_w, &fb_h) : NULL;
+        if (keep_first_size) { fb_w = fb_tex_w; fb_h = fb_tex_h; }
+        if (shot_now && renderer) {
+            FILE* f = fb_px && fb_w && fb_h ? fopen(shot_path, "wb") : NULL;
+            if (f) {
+                fprintf(f, "P6\n%u %u\n255\n", fb_w, fb_h);
+                for (size_t i = 0; i < (size_t)fb_w * fb_h; i++) {  // B, G, R, A in memory
+                    const uint8_t* p = fb_px + i * 4;
+                    fputc(p[2], f); fputc(p[1], f); fputc(p[0], f);
+                }
+                fclose(f);
+                fprintf(stderr, "wasmcart: frame %ld -> %s (%ux%u, framebuffer)\n", shot_frame, shot_path, fb_w, fb_h);
+            } else {
                 fprintf(stderr, "wasmcart: --shot: could not save frame %ld to %s\n", shot_frame, shot_path);
                 exit_status = 1;
                 running = false;
@@ -1362,19 +1410,71 @@ int main(int argc, char* argv[]) {
             int cur_w, cur_h;
             if (!egl_get_drawable_size(&cur_w, &cur_h))
                 SDL_GetWindowSize(window, &cur_w, &cur_h);
-            uint32_t rw = pref_width ? pref_width : cart_w;
-            uint32_t rh = pref_height ? pref_height : cart_h;
-            wc_gl_blit_to_screen(rw, rh, (uint32_t)cur_w, (uint32_t)cur_h);
+            // The source is the cart's frame at the size it drew it, so a cart
+            // that changed size fills the same letterboxed rect of the window
+            // at its new aspect.
+            wc_gl_blit_to_screen(cart_w, cart_h, (uint32_t)cur_w, (uint32_t)cur_h);
+            if (shot_now && shot_presented) {
+                extern int wc_gl_read_presented(uint8_t* out, uint32_t w, uint32_t h);
+                if (!egl_has_window_surface()) SDL_GetWindowSize(window, &cur_w, &cur_h);
+                uint8_t* px = (uint8_t*)malloc((size_t)cur_w * cur_h * 4);
+                bool ok = px && wc_gl_read_presented(px, (uint32_t)cur_w, (uint32_t)cur_h)
+                    && save_ppm_bottom_up(shot_path, px, (uint32_t)cur_w, (uint32_t)cur_h);
+                free(px);
+                if (ok) fprintf(stderr, "wasmcart: frame %ld as presented -> %s (%dx%d, the cart's frame %ux%u)\n",
+                    shot_frame, shot_path, cur_w, cur_h, cart_w, cart_h);
+                else {
+                    fprintf(stderr, "wasmcart: --shot: could not save frame %ld to %s\n", shot_frame, shot_path);
+                    exit_status = 1;
+                    running = false;
+                }
+            }
             egl_swap_buffers();
         } else if (renderer) {
-            // 2D carts: SDL accelerated renderer
-            uint32_t w, h;
-            const uint8_t* fb = wc_host_get_framebuffer(host, &w, &h);
+            // 2D carts: SDL accelerated renderer. The host adopted a new size
+            // the cart's memory backs (wc_host_get_framebuffer reports it):
+            // the texture and the logical size follow it.
+            uint32_t w = fb_w, h = fb_h;
+            const uint8_t* fb = fb_px;
+            if (fb && w > 0 && h > 0 && (w != fb_tex_w || h != fb_tex_h)) {
+                SDL_Texture* t = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+                if (t) {
+                    if (fb_tex) SDL_DestroyTexture(fb_tex);
+                    fb_tex = t;
+                    SDL_RenderSetLogicalSize(renderer, w, h);
+                    fprintf(stderr, "wasmcart: the cart's frame is now %ux%u (was %ux%u)\n", w, h, fb_tex_w, fb_tex_h);
+                    fb_tex_w = w;
+                    fb_tex_h = h;
+                } else fb = NULL;  /* keep the last picture rather than upload past the old texture */
+            }
             if (fb && w > 0 && h > 0) {
                 SDL_UpdateTexture(fb_tex, NULL, fb, w * 4);
                 SDL_RenderClear(renderer);
                 SDL_RenderCopy(renderer, fb_tex, NULL, NULL);
                 SDL_RenderPresent(renderer);
+            }
+        }
+
+        // A GPU cart that changed its size (SPEC.md "Resolution changes", GPU
+        // carts) wrote the new one into wc_info_t in the frame just shown and
+        // draws the next frame at it. Two integers to compare a frame.
+        //   GL: the redirect takes the new size here, between two frames, so
+        //     the cart finds a "framebuffer 0" that holds its whole picture;
+        //     the present's source rect, direct present and --shot follow
+        //     cart_w x cart_h.
+        //   WebGPU: the cart reconfigured its own surface; the present and
+        //     --shot read that surface's size (wc_host_wgpu_frame_size).
+        if (is_gl || is_wgpu) {
+            const wc_cart_info_t* ni = wc_host_get_cart_info(host);
+            bool keep = keep_first_size && is_gl && frame_count > 0;
+            if (!keep && (ni->width != cart_w || ni->height != cart_h)) {
+                fprintf(stderr, "wasmcart: the cart's frame is now %ux%u (was %ux%u)\n", ni->width, ni->height, cart_w, cart_h);
+                cart_w = ni->width;
+                cart_h = ni->height;
+            }
+            if (is_gl && egl_is_initialized()) {
+                extern void wc_gl_resize_redirect(uint32_t width, uint32_t height);
+                wc_gl_resize_redirect(pref_width > cart_w ? pref_width : cart_w, pref_height > cart_h ? pref_height : cart_h);
             }
         }
 

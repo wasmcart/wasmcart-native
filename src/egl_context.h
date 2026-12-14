@@ -25,6 +25,10 @@ int egl_create_window_surface(void* native_window);
 bool egl_get_drawable_size(int* w, int* h);
 /* true once the context draws to a window surface; false headless (a pbuffer) */
 bool egl_has_window_surface(void);
+/* Headless only (no window surface): replace the placeholder pbuffer with one
+ * of width x height, as the default framebuffer a present draws into. For
+ * tests that read what was presented. False if it could not be made. */
+bool egl_resize_pbuffer(uint32_t width, uint32_t height);
 
 // Make the EGL context current (call after SDL init to re-assert).
 void egl_make_current(void);
