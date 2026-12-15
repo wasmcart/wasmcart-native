@@ -390,7 +390,7 @@ jobs:
         shell: bash
         run: |
           curl -sL https://github.com/libsdl-org/SDL/releases/download/release-2.32.4/SDL2-devel-2.32.4-VC.zip -o sdl2.zip
-          unzip -q sdl2.zip -d deps/
+          7z x -y -odeps/ sdl2.zip > /dev/null
           mv deps/SDL2-2.32.4 deps/SDL2
           # Create SDL2/ subdir so #include <SDL2/SDL.h> works
           mkdir -p deps/SDL2/include/SDL2
@@ -399,7 +399,7 @@ jobs:
         shell: bash
         run: |
           curl -sL https://github.com/mmozeiko/build-angle/releases/download/2026-03-01/angle-x64-2026-03-01.zip -o angle.zip
-          unzip -q angle.zip -d deps/angle_tmp
+          7z x -y -odeps/angle_tmp angle.zip > /dev/null
           mkdir -p deps/angle/lib deps/angle/include
           # Find extracted subdir
           ADIR=$(ls deps/angle_tmp | head -1)
@@ -416,7 +416,7 @@ jobs:
         run: |
           mkdir -p deps/libnode
           curl -sL https://github.com/wasmcart/build-libnode/releases/download/${{ env.LIBNODE_VERSION }}/libnode-windows-x86_64.zip -o libnode.zip
-          unzip -q libnode.zip -d deps/libnode
+          7z x -y -odeps/libnode libnode.zip > /dev/null
       - name: Fetch WebGPU support
         shell: bash
         run: sh scripts/fetch-wgpu-deps.sh win32-x64 deps/wgpu
