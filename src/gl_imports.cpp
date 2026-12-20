@@ -1421,6 +1421,11 @@ extern "C" void wc_gl_blit_to_fbo(uint32_t target_fbo, uint32_t cart_w, uint32_t
     }
     uint32_t src_w = _cart_blit_w ? _cart_blit_w : cart_w;
     uint32_t src_h = _cart_blit_h ? _cart_blit_h : cart_h;
+    /* dst_w x dst_h at the target's origin, scaled (linear) when it differs
+     * from the source: libretro fits a frame larger than the frontend's
+     * framebuffer into it. 0 means the source's size. */
+    if (!dst_w) dst_w = src_w;
+    if (!dst_h) dst_h = src_h;
 
     /* Like wc_gl_blit_to_screen, this must be invisible to the cart: the
      * frontend saves the cart's GL state AFTER this runs (libretro), and an
@@ -1434,15 +1439,15 @@ extern "C" void wc_gl_blit_to_fbo(uint32_t target_fbo, uint32_t cart_w, uint32_t
     glBindFramebuffer(GL_READ_FRAMEBUFFER, _redirect_fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target_fbo);
     glDisable(GL_SCISSOR_TEST);
-    glViewport(0, 0, src_w, src_h);
+    glViewport(0, 0, dst_w, dst_h);
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     if (flip_y) {
         // Flip vertically: src bottom-left origin → dst top-left origin
-        glBlitFramebuffer(0, 0, src_w, src_h, 0, src_h, src_w, 0,
+        glBlitFramebuffer(0, 0, src_w, src_h, 0, dst_h, dst_w, 0,
             GL_COLOR_BUFFER_BIT, GL_LINEAR);
     } else {
-        glBlitFramebuffer(0, 0, src_w, src_h, 0, 0, src_w, src_h,
+        glBlitFramebuffer(0, 0, src_w, src_h, 0, 0, dst_w, dst_h,
             GL_COLOR_BUFFER_BIT, GL_LINEAR);
     }
 
